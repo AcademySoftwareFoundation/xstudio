@@ -5,7 +5,7 @@
 
 namespace xstudio::media_reader::ffmpeg {
 
-typedef std::shared_ptr<FFMpegStream> StreamPtr;
+typedef std::shared_ptr<FFMpegStreamInterface> StreamPtr;
 
 class FFMpegDecoder {
   public:
@@ -14,7 +14,7 @@ class FFMpegDecoder {
         const int soundcard_sample_rate,
         const utility::FrameRate default_rate,
         std::string stream_id              = "",
-        VideoToolboxMode videotoolbox_mode = VideoToolboxMode::Off);
+        const utility::JsonStore &prefs = utility::JsonStore());
 
     ~FFMpegDecoder();
 
@@ -33,7 +33,6 @@ class FFMpegDecoder {
 
     const std::string &path() const { return movie_file_path_; }
     const std::string &stream_id() const { return stream_id_; }
-    VideoToolboxMode videotoolbox_mode() const { return videotoolbox_mode_; }
     int64_t duration_frames() const { return duration_frames_; }
     utility::FrameRate frame_rate(unsigned int stream_idx = UINT_MAX) const;
     utility::Timecode first_frame_timecode();
@@ -50,6 +49,7 @@ class FFMpegDecoder {
     void close_handles();
     int64_t decode_and_store_next_frame();
     int64_t decode_next_frame();
+    int send_packet();
 
     ImageBufPtr get_frame_and_release_from_mini_cache(const int frame_num);
 
@@ -104,6 +104,6 @@ class FFMpegDecoder {
     int64_t duration_frames_;
     const std::string stream_id_;
     const utility::FrameRate default_rate_;
-    const VideoToolboxMode videotoolbox_mode_;
+    const utility::JsonStore prefs_;
 };
 } // namespace xstudio::media_reader::ffmpeg
