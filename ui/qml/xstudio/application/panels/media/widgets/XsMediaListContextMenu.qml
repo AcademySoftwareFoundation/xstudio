@@ -411,6 +411,16 @@ XsPopupMenu {
         panelContext: btnMenu.panelContext
     }
 
+    XsMenuModelItem {
+        text: "Rename ..."
+        menuItemType: "button"
+        menuPath: "Media Settings"
+        menuItemPosition: 5.0
+        menuModelName: "media_list_menu_"
+        onActivated: media_list_functions.renameMedia()
+        panelContext: btnMenu.panelContext
+    }
+
     XsModelPropertyMap {
         id: selectedMediaProperties
         index: mediaSelectionModel.selectedIndexes.length ? mediaSelectionModel.selectedIndexes[0] : undefined

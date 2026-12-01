@@ -174,6 +174,29 @@ Item {
             ["Cancel", "Set Rate"])
     }
 
+    function renameMedia() {
+        if (mediaSelectionModel.selectedIndexes.length != 1) {
+            dialogHelpers.errorDialogFunc(
+                "Rename Media ...",
+                "Please select a single item to rename."
+                )
+        } else {
+            let index = mediaSelectionModel.selectedIndexes[0]
+            let name = theSessionData.get(index, "nameRole")
+            let type = theSessionData.get(index, "typeRole")
+            dialogHelpers.textInputDialog(
+                function(new_name, button) {
+                    if (button == "Cancel") return
+                    theSessionData.set(index, new_name, "nameRole")
+                },
+                "Rename " + type,
+                "Enter a new name for the " + type,
+                name,
+                ["Cancel", "Rename " + type])
+        }
+    }
+
+
     function openInQuickView() {
         if (mediaSelectionModel.selectedIndexes.length > 8) {
             dialogHelpers.errorDialogFunc(

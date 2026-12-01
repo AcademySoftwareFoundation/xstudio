@@ -36,6 +36,10 @@ metadata with media that isn't from your pipeline.`
             display_text: "Flag Indicator"
         }
         ListElement{
+            type_name: "media_name"
+            display_text: "Media Name"
+        }
+        ListElement{
             type_name: "media_standard_details" //- "red"
             display_text: "Media Detail"
         }
