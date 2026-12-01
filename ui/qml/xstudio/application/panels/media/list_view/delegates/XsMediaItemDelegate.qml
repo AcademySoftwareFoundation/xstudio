@@ -118,6 +118,8 @@ Rectangle {
                     loader.sourceComponent = flag_indicator
                 } else if (what == "thumbnail") {
                     loader.sourceComponent = thumbnail
+                } else if (what == "media_name") {
+                    loader.sourceComponent = media_name
                 } else if (what == "index") {
                     loader.sourceComponent = selection_index
                 } else if (what == "notes") {
@@ -140,6 +142,14 @@ Rectangle {
                 id: metadata_value
                 XsMediaTextItem {
                     text: fieldsReady ? index < mediaSourceMetadataFields.length ? mediaSourceMetadataFields[index] : "" : ""
+                    width: size
+                    height: itemRowHeight
+                }
+            }
+            Component {
+                id: media_name
+                XsMediaTextItem {
+                    text: nameRole
                     width: size
                     height: itemRowHeight
                 }

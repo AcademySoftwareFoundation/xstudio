@@ -1470,6 +1470,10 @@ bool SessionModel::setData(const QModelIndex &index, const QVariant &qvalue, int
                             .send(actor);
                         j["name"] = value;
                         result    = true;
+                    } else if (type == "Media") {
+                        anon_mail(utility::name_atom_v, value.get<std::string>()).send(actor);
+                        j["name"] = value;
+                        result    = true;
                     }
                 }
                 break;
