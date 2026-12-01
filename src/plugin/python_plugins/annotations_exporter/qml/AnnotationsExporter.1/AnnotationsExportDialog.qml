@@ -242,6 +242,13 @@ XsWindow {
                         if (folderName != false) {
                             output_folder.value = folderName
                             outputFolder.text = folderName
+
+                            // Without this, on MacOS, the dialog dissapears behind
+                            // the main window when the file browser is closed
+                            dialog.hide()
+                            dialog.show()
+                            dialog.raise()
+                            dialog.raise()
                         }
                     }
 
