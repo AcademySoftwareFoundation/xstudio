@@ -8,6 +8,26 @@ import shutil
 from urllib.parse import urlsplit
 from pathlib import Path
 import re
+import re
+import unicodedata
+
+def sanitise_filename(filename, replacement="_"):
+    # 1. Normalize unicode characters (e.g., turns accented letters to normal letters)
+    filename = unicodedata.normalize('NFKC', filename)
+    
+    # 2. Characters illegal on Windows/Linux/macOS filesystems
+    illegal_chars = r'[<>:"/\\|?*#%&{}+~`@!=]'
+    
+    # 3. Replace illegal characters and remove control characters
+    cleaned = re.sub(illegal_chars, replacement, filename)
+    cleaned = "".join(ch for ch in cleaned if unicodedata.category(ch)[0] != "C")
+    
+    # 4. Collapse spaces/underscores and strip edge whitespaces/dots
+    cleaned = re.sub(r'[\s_]+', replacement, cleaned)
+    cleaned = cleaned.strip(". ")
+    
+    # 5. Fallback if the string becomes completely empty
+    return cleaned if cleaned else "untitled"
 
 # path to QML resources relative to this .py file
 qml_folder_name = "qml/AnnotationsExporter.1"
@@ -166,7 +186,6 @@ class AnnotationsExporter(PluginBase):
 
         self.__output_folder = None
         self.__export_type = None
-        self.subfolder = None
         self.exported_images = []
         self.export_width = -1
         self.export_height = -1
@@ -179,15 +198,15 @@ class AnnotationsExporter(PluginBase):
         if attr == self.scope:
             if self.scope.value() in ["Current Media", "Current Frame"]:
                 self.user_name.set_value(
-                    self.current_playhead().on_screen_media.name
+                    sanitise_filename(self.current_playhead().on_screen_media.name)
                 )
             elif self.scope.value() == "Current Playlist / Timeline":
                 self.user_name.set_value(
-                    self.connection.api.session.inspected_container.name
+                    sanitise_filename(self.connection.api.session.inspected_container.name)
                     )
             elif  self.scope.value() == "Entire Session":
                 self.user_name.set_value(
-                    Path(self.connection.api.session.path).stem
+                    sanitise_filename(Path(self.connection.api.session.path).stem)
                 )
 
     def menu_callback(self):
@@ -220,7 +239,7 @@ class AnnotationsExporter(PluginBase):
         # is used the values are the same as the last time it was used
         self.scope.set_value(scope)
         self.export_type.set_value(export_type)
-        self.user_name.set_value(user_name)
+        self.user_name.set_value(sanitise_filename(user_name))
         self.output_folder.set_value(output_folder)
         self.file_type.set_value(file_type)
         self.resolution.set_value(resolution)
@@ -337,7 +356,7 @@ class AnnotationsExporter(PluginBase):
         if self.__export_type == ExportType.MEDIA_NAMED_IMAGES:
             path = "{}/{}.{:04d}.{}".format(
                 self.__output_folder,
-                media.name,
+                sanitise_filename(media.name),
                 frame,
                 self.__image_file_ext
                 )
@@ -398,10 +417,12 @@ class AnnotationsExporter(PluginBase):
         bookmarks = media.ordered_bookmarks()
         export_frames = set()
         for bookmark in bookmarks:
-            bookmark_frame = int(round(bookmark.start.total_seconds()/media.media_source().rate.seconds()))
-            bookmark_frame = bookmark_frame + media.media_source().media_reference.timecode().total_frames()
-            duration = max(1, int(round(bookmark.duration.total_seconds()/media.media_source().rate.seconds())))
-            export_frames.add((bookmark, bookmark_frame, duration))
+            annot_data = bookmark.annotation_data
+            if annot_data and "Annotation Serialiser Version" in annot_data:
+                bookmark_frame = int(round(bookmark.start.total_seconds()/media.media_source().rate.seconds()))
+                bookmark_frame = bookmark_frame + media.media_source().media_reference.timecode().total_frames()
+                duration = max(1, int(round(bookmark.duration.total_seconds()/media.media_source().rate.seconds())))
+                export_frames.add((bookmark, bookmark_frame, duration))
 
         if check and not export_frames:
             self.popup_message_box(
@@ -418,7 +439,7 @@ class AnnotationsExporter(PluginBase):
                 self.progress_message.set_value(
                     {
                         "progress": (index*100)/count,
-                        "message": "Exporting {} of {} annotated images...".format(index, count),
+                        "message": "Exporting {} of {} annotated images...".format(index+1, count),
                         "in_progress": True
                     }
                     )
