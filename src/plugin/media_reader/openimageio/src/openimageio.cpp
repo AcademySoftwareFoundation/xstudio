@@ -5,6 +5,7 @@
 #include <spdlog/spdlog.h>
 #include <string>
 
+#include "half.h"
 #include "openimageio.hpp"
 #include "xstudio/media_reader/media_reader.hpp"
 #include "xstudio/utility/helpers.hpp"
@@ -1186,6 +1187,7 @@ OIIOMediaReader::supported(const caf::uri &uri, const std::array<uint8_t, 16> &s
                         in->close();
                         result = possible;
                     }
+                    OIIO::geterror(); // clear any errors
                 }
             } else
                 result = from_string(value);
