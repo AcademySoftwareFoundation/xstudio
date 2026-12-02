@@ -111,6 +111,10 @@ void blocking_loader(
                     filename_stem = std::string(filename_stem, 0, dotpos);
                 }
 
+                // sometimes the frame numbers are a part of this stem, so remove them
+                const std::regex spec_re("\\{[^}]+\\}");
+                filename_stem = std::regex_replace(filename_stem, spec_re, "#");
+
                 auto media =
                     self->spawn<media::MediaActor>(filename_stem, uuid, UuidActorVector());
 

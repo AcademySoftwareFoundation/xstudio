@@ -313,7 +313,7 @@ XsPopupMenu {
                     componentName: "Track Snippets"
                     onActivated: embeddedPython.pyEvalFile(scriptPathRole)
                     sequence: menuHotKeyRole || null
-                    context: timelineMenu.panelContext
+                    context: "" + timelineMenu.panelContext
                 }
 
                 XsMenuModelItem {
