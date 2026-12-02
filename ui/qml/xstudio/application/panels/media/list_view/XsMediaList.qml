@@ -94,8 +94,9 @@ XsListView {
     }
 
     function autoScrollToSelectedMedia() {
-        if (visible && mediaSelectionModel.selectedIndexes.length) {
-            var row = mediaSelectionModel.selectedIndexes[0].row
+        let sel_len = mediaSelectionModel.selectedIndexes.length
+        if (visible && sel_len) {
+            var row = mediaSelectionModel.selectedIndexes[sel_len-1].row
             return autoScrollToRow(row)
         }
     }
@@ -115,7 +116,7 @@ XsListView {
     }
 
     Connections {
-        target: panel
+        target: appWindow
         enabled: visible
         function onFrameSelectedMedia() {
             autoScrollToSelectedMedia()

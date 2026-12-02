@@ -81,7 +81,7 @@ XsGridView {
     }
 
     Connections {
-        target: panel
+        target: appWindow
         enabled: visible
         function onFrameSelectedMedia() {
             autoScrollToSelectedMedia()

@@ -296,25 +296,6 @@ XsHotkeyArea {
     }
 
     XsHotkey {
-        sequence: "Shift+Up"
-        name: "Add to selected media (upwards)"
-        description: "Adds the media item immediately above the first selected media item."
-        context: hotkey_area.context
-        onActivated: media_list_functions.selectUp()
-        componentName: "Media List"
-    }
-
-    XsHotkey {
-        sequence: "Shift+Down"
-        name: "Add to selected media (downwards)"
-        description: "Adds the media item immediately below the last selected media item."
-        context: hotkey_area.context
-        onActivated: media_list_functions.selectDown()
-        componentName: "Media List"
-    }
-
-
-    XsHotkey {
         id: reload_selected_media_hotkey
         sequence: "U"
         name: "Reload Selected Media"

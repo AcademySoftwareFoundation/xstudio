@@ -352,7 +352,115 @@ ApplicationWindow {
             path: "/core/playhead/playlist_default_compare"
         }
         property alias playlist_default_compare: __playlist_default_compare.value
+    }
 
+
+
+    // Implement the selectUp/selectDown hotkeys up here to to allow them
+    // to work globally without triggereing double events.
+
+    signal frameSelectedMedia()
+
+    XsHotkey {
+        sequence: "Shift+Up"
+        name: "Extend/shrink media selection upwards"
+        description: "Extends media selection from the top upwards, or shrinks it from the bottom upwards depending on the direction of the selection."
+        context: "any"
+        onActivated: (context)=> {
+            currentMediaContainerIndex = viewportCurrentMediaContainerIndex
+            selectUp()
+            frameSelectedMedia()
+        }
+        componentName: "Media List"
+    }
+
+    XsHotkey {
+        sequence: "Shift+Down"
+        name: "Extend/shrink media selection downwards"
+        description: "Extends media selection from the bottom downwards, or shrinks it from the top downwards depending on the direction of the selection."
+        context: "any"
+        onActivated: (context)=> {
+            currentMediaContainerIndex = viewportCurrentMediaContainerIndex
+            selectDown()
+            frameSelectedMedia()
+        }
+        componentName: "Media List"
+    }
+
+    function selectUp() {
+
+        let num_selected = mediaSelectionModel.selectedIndexes.length
+        if (!num_selected) return;
+
+        let min_row = 1000000
+        let max_row = -1000000
+        for (let i = 0; i < mediaSelectionModel.selectedIndexes.length; i++) {
+            let row = mediaSelectionModel.selectedIndexes[i].row
+            min_row = Math.min(row, min_row)
+            max_row = Math.max(row, max_row)
+        }
+
+        let first_selected_row = mediaSelectionModel.selectedIndexes[0].row
+        let last_selected_row = mediaSelectionModel.selectedIndexes[num_selected-1].row
+
+        let parent = mediaSelectionModel.selectedIndexes[0].parent;
+        let selection = []
+
+        if (last_selected_row <= first_selected_row) {
+            if (min_row <= 0)
+                return;
+            // extend up
+            for (let i = max_row; i >= min_row-1; --i) {
+                selection.push(mediaListModelData.rowToSourceIndex(i))
+            }
+        } else {
+            // shrink up
+            for (let i = min_row; i <=  max_row-1; ++i) {
+                selection.push(mediaListModelData.rowToSourceIndex(i))
+            }
+        }            
+
+        mediaSelectionModel.select(
+            helpers.createItemSelection(selection),
+            ItemSelectionModel.ClearAndSelect)
+    }
+
+    function selectDown() {
+
+        let num_selected = mediaSelectionModel.selectedIndexes.length
+        if (!num_selected) return;
+
+        let min_row = 1000000
+        let max_row = -1000000
+        for (let i = 0; i < mediaSelectionModel.selectedIndexes.length; i++) {
+            let row = mediaSelectionModel.selectedIndexes[i].row
+            min_row = Math.min(row, min_row)
+            max_row = Math.max(row, max_row)
+        }
+
+        let first_selected_row = mediaSelectionModel.selectedIndexes[0].row
+        let last_selected_row = mediaSelectionModel.selectedIndexes[num_selected-1].row
+
+        let parent = mediaSelectionModel.selectedIndexes[0].parent;
+        let selection = []
+
+        if (last_selected_row >= first_selected_row) {
+            if (max_row >= parent.model.rowCount(parent)-1)
+                return
+            // extend down
+            for (let i = min_row; i <= max_row+1; ++i) {
+                selection.push(mediaListModelData.rowToSourceIndex(i))
+            }
+        } else {
+            // shrink down
+            for (let i = max_row; i >= min_row+1; --i) {
+                selection.push(mediaListModelData.rowToSourceIndex(i))
+            }
+        }            
+
+        mediaSelectionModel.select(
+            helpers.createItemSelection(selection),
+            ItemSelectionModel.ClearAndSelect)
     }
 
     property alias presentation_mode_hotkey: presentation_mode_hotkey
