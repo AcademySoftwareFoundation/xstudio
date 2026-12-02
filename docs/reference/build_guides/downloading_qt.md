@@ -21,13 +21,13 @@ Then download Qt 6.8.3 (or 6.5.3) for your platform. Choose the command that mat
     aqt install-qt mac desktop 6.8.3 clang_64 -O ~/Qt -m qtimageformats -m qtpdf
 
     # Windows (MSVC 2019 64-bit, in PowerShell)
-    aqt install-qt windows desktop 6.8.3 win64_msvc2019_64 -O C:\Qt -m qtimageformats -m qtpdf
+    aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt -m qtimageformats -m qtpdf
 
 The `-m qtimageformats` flag installs the extra 'Qt Image Formats' module that xSTUDIO requires. The `-O` flag specifies the output directory — feel free to change it, but make a note of the path as you will need it later when setting `Qt6_DIR` in your build environment.
 
 The `-m qtpdf` flag installs the 'Qt PDF' module. If present this will enable the pdf media reader.
 
-After the command finishe, you will have a Qt installation layout identical to what the GUI installer produces, e.g. `~/Qt/6.8.3/gcc_64/` on Linux, `~/Qt/6.8.3/macos/` on macOS, or `C:\Qt\6.8.3\msvc2019_64\` on Windows.
+After the command finishe, you will have a Qt installation layout identical to what the GUI installer produces, e.g. `~/Qt/6.8.3/gcc_64/` on Linux, `~/Qt/6.8.3/macos/` on macOS, or `C:\Qt\6.8.3\msvc2022_64\` on Windows.
 
 ### Option B: Running the Qt installer (GUI)
 
