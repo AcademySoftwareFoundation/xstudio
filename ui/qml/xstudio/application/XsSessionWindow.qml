@@ -98,20 +98,22 @@ ApplicationWindow {
         }
     }
 
-    // Bring the first tab showing panel type 'viewName' (e.g. "Viewport") to
-    // the front of its tab strip in the current layout. Returns false if the
-    // layout has no such tab.
-    function selectPanelTab(viewName) {
-        var idx = ui_layouts_model.searchRecursive(viewName, "tab_view", layoutBar.current_layout_index)
-        if (!idx.valid) return false
-        return ui_layouts_model.set(idx.parent, idx.row, "current_tab")
+    XsPreference {
+        id: __present_fullscreen
+        path: "/ui/qml/present_fullscreen"
     }
+    property alias present_fullscreen: __present_fullscreen.value
+    property bool current_fullscreen: visibility === Window.FullScreen
 
     function togglePresentationMode() {
         if (layoutName == "Present") {
             setLayoutName(lastNonPresentLayout)
+            if (present_fullscreen && !current_fullscreen)
+                setFullscreen(false)
         } else {
             setLayoutName("Present")
+            if (present_fullscreen)
+                setFullscreen(true)
         }
     }
 
@@ -204,22 +206,32 @@ ApplicationWindow {
         ui_layouts_model.set(ui_layouts_model.root_index, height, "height")
     }
 
-    property var preFullScreenVis: [x, y, width, height]
-    property var qmlWindowRef: Window  // so javascript can reference Window enums.
+    property var preFullScreenVis: visibility
+    property rect preFullScreenGeo: Qt.rect(x, y, width, height)
 
-    property bool fullscreen: false
-
-    onFullscreenChanged : {
-        if (fullscreen && visibility !== Window.FullScreen) {
-            preFullScreenVis = [x, y, width, height]
-            showFullScreen();
-        } else if (!fullscreen) {
-            visibility = qmlWindowRef.Windowed
-            x = preFullScreenVis[0]
-            y = preFullScreenVis[1]
-            width = preFullScreenVis[2]
-            height = preFullScreenVis[3]
+    function setFullscreen(fullscreen) {
+        if (fullscreen == (visibility === Window.FullScreen))
+            return;
+        if (fullscreen) {
+            preFullScreenGeo.x = x
+            preFullScreenGeo.y = y
+            preFullScreenGeo.width = width
+            preFullScreenGeo.height = height
+            preFullScreenVis = visibility
+            visibility = Window.FullScreen
+        } else {
+            visibility = preFullScreenVis
+            x = preFullScreenGeo.x
+            y = preFullScreenGeo.y
+            width = preFullScreenGeo.width
+            height = preFullScreenGeo.height
         }
+    }
+
+    function toggleFullscreen() {
+        const fullscreen = visibility !== Window.FullScreen;
+        setFullscreen(fullscreen)
+        current_fullscreen = fullscreen
     }
 
     /*****************************************************************
@@ -256,7 +268,7 @@ ApplicationWindow {
         description: "Makes the window go fullscreen"
         context: "any"
         onActivated: {
-            appWindow.fullscreen = !appWindow.fullscreen
+            toggleFullscreen()
         }
     }
 
@@ -293,7 +305,7 @@ ApplicationWindow {
     //   - making the viewed container the inspected container
     //   - resetting the compare mode to the default for viewed container type
     //   - soloing the selection to just the single hero selected media item
-    //   - leaving pinned-source mode if active
+    //   - re-activating pinned-source mode if in a timeline
     XsHotkey {
         id: escape_hotkey
         sequence: "Escape"
@@ -306,13 +318,12 @@ ApplicationWindow {
 
             if (appWindow.layoutName == "Present")
                 appWindow.togglePresentationMode()
-            else if (fullscreen)
-                fullscreen = false
+            //else if (fullscreen)
+            //    fullscreen = false
 
             currentMediaContainerIndex = viewportCurrentMediaContainerIndex
             mediaSelectionModel.soloSelection()
 
-            // TODO: use the deault mode preference
             const type = viewedMediaSetProperties.values.typeRole
             if (type === "Playlist") {
                 currentPlayhead.compareMode = playlist_default_compare[0] || "A/B"
@@ -436,7 +447,7 @@ ApplicationWindow {
 
     // pause playback on minimise
     onVisibilityChanged: (visibility)=> {
-        if(visibility == 3) {
+        if (visibility === Window.Minimized || visibility === Window.Hidden) {
             if (stopPlaybackOnMinimise.value) {
                 sessionData.current_playhead.playing = false
             }
@@ -445,7 +456,17 @@ ApplicationWindow {
             // happen while xstudio continues to play in the background
             Future.promise(helpers.inhibitScreenSaverFuture(false)).then(function(result){})
         } else if (sessionData.current_playhead.playing) {
-            Future.promise(helpers.inhibitScreenSaverFuture()).then(function(result){})
+                Future.promise(helpers.inhibitScreenSaverFuture()).then(function(result){})
+        }
+
+        // track the fullscreen state if we present in fullscreen
+        // but currently are not in presentation mode so that we
+        // know what state to return to after leaving presentation
+        if (present_fullscreen && layoutName !== "Present" &&
+            (visibility === Window.FullScreen ||
+             visibility === Window.Windowed ||
+             visibility === Window.Maximized)) {
+            current_fullscreen = (visibility === Window.FullScreen)
         }
     }
 
@@ -507,7 +528,9 @@ ApplicationWindow {
             //height: XsStyleSheet.menuHeight*menuBarLayout.opacity
             Layout.preferredHeight: XsStyleSheet.menuHeight*menuBarLayout.opacity
             visible: opacity != 0.0
-            Behavior on opacity {NumberAnimation{ duration: 150 }}
+            // weta: disable opacity animation since it causes the full-screen
+            // presentation transition to feel janky
+            //Behavior on opacity {NumberAnimation{ duration: 150 }}
 
             XsGradientRectangle{
                 anchors.fill: parent
@@ -607,6 +630,9 @@ ApplicationWindow {
 
         // Now the main window is complete, we can load video output plugins
         studio.loadVideoOutputPlugins()
+
+        // This needs to be initialised here for some reason
+        current_fullscreen = visibility === Window.FullScreen
     }
 
     // here we instance 'singleton' items that may or may not be provided
