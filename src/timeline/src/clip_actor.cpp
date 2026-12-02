@@ -405,12 +405,28 @@ caf::message_handler ClipActor::message_handler() {
         },
 
         [=](history::undo_atom, const JsonStore &hist) -> result<bool> {
+            const bool was_edited = base_.clip_has_been_edited();
+
             base_.item().undo(hist);
+
+            if (was_edited != base_.clip_has_been_edited()) {
+                // send a message to the session model to update the clip edited status role
+                mail(event_atom_v, change_atom_v, clip_edited_status_atom_v, base_.item().uuid(), base_.clip_has_been_edited()).send(base_.event_group());
+            }
+
             return true;
         },
 
         [=](history::redo_atom, const JsonStore &hist) -> result<bool> {
+            const bool was_edited = base_.clip_has_been_edited();
+
             base_.item().redo(hist);
+
+            if (was_edited != base_.clip_has_been_edited()) {
+                // send a message to the session model to update the clip edited status role
+                mail(event_atom_v, change_atom_v, clip_edited_status_atom_v, base_.item().uuid(), base_.clip_has_been_edited()).send(base_.event_group());
+            }
+
             return true;
         },
 

@@ -92,14 +92,14 @@ class OnScreenVersionName(HUDPlugin):
 
         self.index_into_data = self.add_attribute(
             "Index of MediaList Column to Show",
-            3, # default number of seconds to hide the version
+            3, # default index
             {
                 "integer_min": 0,
                 "integer_max": 10
             },
             register_as_preference=True
             )
-        self.hide_timeout.expose_in_ui_attrs_group("on_screen_version_name")
+        self.index_into_data.expose_in_ui_attrs_group("on_screen_version_name")
 
         # this attr holds the actual text to be displayed on screen
         self.display_text = self.add_attribute(
@@ -112,6 +112,7 @@ class OnScreenVersionName(HUDPlugin):
         # the following calls mean that these attributes get controls in
         # the settings dialog for thie HUD, accessed via the cog icon next to
         # the item in the HUD pop-up menu
+        self.add_hud_settings_attribute(self.index_into_data)
         self.add_hud_settings_attribute(self.font_size)
         self.add_hud_settings_attribute(self.hide_timeout)
         self.add_hud_settings_attribute(self.auto_hide)

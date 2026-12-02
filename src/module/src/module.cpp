@@ -2087,6 +2087,7 @@ utility::Uuid Module::insert_menu_divider(
         self())
         .send(central_models_data_actor);
 
+    menu_items_[menu_model_name].push_back(menu_item_data["uuid"]);
     return menu_item_data["uuid"];
 }
 
