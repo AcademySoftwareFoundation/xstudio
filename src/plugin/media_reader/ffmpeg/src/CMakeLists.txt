@@ -46,4 +46,16 @@ else()
 
 endif()
 
+if(APPLE)
+	add_subdirectory(macos)
+	target_include_directories(${PROJECT_NAME} PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/macos
+	)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE XSTUDIO_HAS_VIDEOTOOLBOX=1)
+	target_link_libraries(${PROJECT_NAME}
+		PRIVATE
+			xstudio::media_reader::ffmpeg_macos
+	)
+endif()
+
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_DEPENDS_NO_SHARED true)
