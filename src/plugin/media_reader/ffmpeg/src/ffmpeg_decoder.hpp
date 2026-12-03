@@ -5,7 +5,7 @@
 
 namespace xstudio::media_reader::ffmpeg {
 
-typedef std::shared_ptr<FFMpegStream> StreamPtr;
+typedef std::shared_ptr<FFMpegStreamInterface> StreamPtr;
 
 class FFMpegDecoder {
   public:
@@ -13,7 +13,8 @@ class FFMpegDecoder {
         std::string path,
         const int soundcard_sample_rate,
         const utility::FrameRate default_rate,
-        std::string stream_id = "");
+        std::string stream_id              = "",
+        const utility::JsonStore &prefs = utility::JsonStore());
 
     ~FFMpegDecoder();
 
@@ -48,6 +49,7 @@ class FFMpegDecoder {
     void close_handles();
     int64_t decode_and_store_next_frame();
     int64_t decode_next_frame();
+    int send_packet();
 
     ImageBufPtr get_frame_and_release_from_mini_cache(const int frame_num);
 
@@ -102,5 +104,6 @@ class FFMpegDecoder {
     int64_t duration_frames_;
     const std::string stream_id_;
     const utility::FrameRate default_rate_;
+    const utility::JsonStore prefs_;
 };
 } // namespace xstudio::media_reader::ffmpeg

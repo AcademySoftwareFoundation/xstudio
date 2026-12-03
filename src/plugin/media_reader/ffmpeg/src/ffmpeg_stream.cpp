@@ -6,6 +6,7 @@
 
 #include "ffmpeg_stream.hpp"
 #include "xstudio/media/media_error.hpp"
+#include "xstudio/ui/opengl/shader_program_base.hpp"
 
 #ifdef __GNUC__ // Check if GCC compiler is being used
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
@@ -36,6 +37,236 @@ void xstudio::media_reader::ffmpeg::AVC_CHECK_THROW(int errorNum, const char *av
 }
 
 namespace {
+
+static const utility::Uuid ffmpeg_shader_uuid_yuv{"9854e7c0-2e32-4600-aedd-463b2a6de95a"};
+static const utility::Uuid ffmpeg_shader_uuid_rgb{"20015805-0b83-426a-bf7e-f6549226bfef"};
+
+static const std::string the_shader_yuv = R"(
+#version 410 core
+uniform ivec2 texture_dims;
+uniform int pix_fmt;
+uniform int y_linesize;
+uniform int u_linesize;
+uniform int v_linesize;
+uniform int a_linesize;
+uniform int y_plane_bytes_offset;
+uniform int u_plane_bytes_offset;
+uniform int v_plane_bytes_offset;
+uniform int a_plane_bytes_offset;
+uniform bool half_scale_uvy;
+uniform bool half_scale_uvx;
+uniform int bits_per_channel;
+uniform mat3 yuv_conv;
+uniform ivec3 yuv_offsets;
+uniform float norm_coeff;
+
+uvec4 get_image_data_4bytes(int byte_address);
+
+int get_image_data_2bytes(int byte_address);
+
+int get_image_data_1byte(int byte_address);
+
+int yuv_tex_lookup_10bit(
+	ivec2 image_coord,
+	int offset,
+	int linestride)
+{
+    int address = offset + image_coord.x*2 + image_coord.y*linestride;
+    return get_image_data_2bytes(address);
+}
+
+int yuv_tex_lookup_8bit(
+	ivec2 image_coord,
+	int offset,
+	int linestride)
+{
+    int address = offset + image_coord.x + image_coord.y*linestride;
+    return get_image_data_1byte(address);
+}
+
+vec4 fetch_rgba_pixel(ivec2 image_coord)
+{
+
+    if (image_coord.x < image_bounds_min.x || image_coord.x >= image_bounds_max.x) return vec4(0.0,0.0,0.0,0.0);
+	if (image_coord.y < image_bounds_min.y || image_coord.y >= image_bounds_max.y) return vec4(0.0,0.0,0.0,0.0);
+
+	ivec3 yuv;
+	float a = 1.0;
+
+	ivec2 uv_coord = ivec2(
+		half_scale_uvx ? image_coord.x >> 1 : image_coord.x,
+		half_scale_uvy ? image_coord.y >> 1 : image_coord.y
+		);
+
+	if (bits_per_channel == 10 || bits_per_channel == 12) {
+
+		yuv = ivec3(yuv_tex_lookup_10bit(image_coord, y_plane_bytes_offset, y_linesize),
+			yuv_tex_lookup_10bit(uv_coord, u_plane_bytes_offset, u_linesize),
+			yuv_tex_lookup_10bit(uv_coord, v_plane_bytes_offset, v_linesize)
+			);
+
+		// 4:2:2 chroma is co-sited with the even columns: an odd column takes the average
+		// of the samples either side, when there is one to its right.
+		if (half_scale_uvx && ((image_coord.x & 1) == 1) && image_coord.x + 1 < image_bounds_max.x) {
+
+			uv_coord.x = uv_coord.x + 1;
+			ivec3 yuv2 = ivec3(yuv.x,
+				yuv_tex_lookup_10bit(uv_coord, u_plane_bytes_offset, u_linesize),
+				yuv_tex_lookup_10bit(uv_coord, v_plane_bytes_offset, v_linesize)
+				);
+
+			yuv = (yuv + yuv2 + 1) >> 1;
+
+		}
+
+		if (a_linesize != 0) {
+			a = float(yuv_tex_lookup_10bit(image_coord, a_plane_bytes_offset, a_linesize))*norm_coeff;
+		}
+
+	} else {
+
+		yuv = ivec3( yuv_tex_lookup_8bit(image_coord, y_plane_bytes_offset, y_linesize),
+				yuv_tex_lookup_8bit(uv_coord, u_plane_bytes_offset, u_linesize),
+				yuv_tex_lookup_8bit(uv_coord, v_plane_bytes_offset, v_linesize));
+
+		if (a_linesize != 0) {
+			a = float(yuv_tex_lookup_8bit(image_coord, a_plane_bytes_offset, a_linesize))*norm_coeff;
+		}
+
+	}
+
+	yuv -= yuv_offsets;
+
+	return vec4(vec3(yuv) * yuv_conv * norm_coeff, a); //divide by 1023.0
+}
+)";
+
+static const std::string the_shader_rgb = R"(
+#version 410 core
+uniform ivec2 texture_dims;
+uniform int pix_fmt;
+uniform int y_linesize;
+uniform int u_linesize;
+uniform int v_linesize;
+uniform int a_linesize;
+uniform int y_plane_bytes_offset;
+uniform int u_plane_bytes_offset;
+uniform int v_plane_bytes_offset;
+uniform int a_plane_bytes_offset;
+uniform bool half_scale_uvy;
+uniform bool half_scale_uvx;
+uniform int bits_per_channel;
+uniform mat3 yuv_conv;
+uniform ivec3 yuv_offsets;
+uniform float norm_coeff;
+
+uvec4 get_image_data_4bytes(int byte_address);
+
+int get_image_data_2bytes(int byte_address);
+
+int get_image_data_1byte(int byte_address);
+
+vec4 fetch_rgba_pixel_from_rgb24(ivec2 image_coord, bool bgr)
+{
+	int address = image_coord.x*3 + image_coord.y*y_linesize;
+	uvec3 pix_fmt = bgr ? get_image_data_4bytes(address).zyx : get_image_data_4bytes(address).xyz;
+	return vec4(vec3(pix_fmt) * norm_coeff, 1.0);
+}
+
+vec4 fetch_rgba_pixel_from_rgba32(ivec2 image_coord)
+{
+	int address = image_coord.x*4 + image_coord.y*y_linesize;
+	uvec4 rgba = get_image_data_4bytes(address);
+	if (pix_fmt == 3) { // AV_PIX_FMT_ARGB
+		rgba.xyzw = rgba.yzwx;
+	} else if (pix_fmt == 4) { // AV_PIX_FMT_RGBA
+        //nope
+	} else if (pix_fmt == 5) { // AV_PIX_FMT_ABGR
+		rgba.xyzw = rgba.wzyx;
+	} else if (pix_fmt == 6) { // AV_PIX_FMT_BGRA
+		rgba.xyzw = rgba.zyxw;
+	}
+
+	return vec4(rgba) * norm_coeff;
+}
+
+vec4 fetch_rgba_pixel_from_rgb_48(ivec2 image_coord)
+{
+    // 2 bytes per channel, 3 channels per pix
+	int address = image_coord.x*6 + image_coord.y*y_linesize;
+    ivec4 rgba;
+    rgba.x = get_image_data_2bytes(address);
+    rgba.y = get_image_data_2bytes(address+2);
+    rgba.z = get_image_data_2bytes(address+4);
+    return vec4(vec3(rgba.xyz) * norm_coeff, 1.0f);
+}
+
+vec4 fetch_rgba_pixel_from_rgbf32(ivec2 image_coord)
+{
+    // 4 bytes per channel, 3 channels per pix
+	int address = image_coord.x*12 + image_coord.y*y_linesize;
+    ivec4 rgba;
+    return vec4(get_image_data_float32(address),
+        get_image_data_float32(address+4),
+        get_image_data_float32(address+8),
+        1.0
+    );
+}
+
+vec4 fetch_rgba_pixel_from_rgba_64(ivec2 image_coord)
+{
+    // 2 bytes per channel, 4 channels per pix
+	int address = image_coord.x*8 + image_coord.y*y_linesize;
+    ivec4 rgba;
+    rgba.x = get_image_data_2bytes(address);
+    rgba.y = get_image_data_2bytes(address+2);
+    rgba.z = get_image_data_2bytes(address+4);
+    rgba.w = get_image_data_2bytes(address+6);
+    return vec4(rgba) * norm_coeff;
+}
+
+
+vec4 fetch_rgba_pixel_from_gbr_planar(ivec2 image_coord)
+{
+    // 2 bytes per channel, 3 channels per pix
+	int address = image_coord.x*2 + image_coord.y*y_linesize;
+
+    ivec4 rgba;
+    rgba.x = get_image_data_2bytes(address+v_plane_bytes_offset);
+    rgba.y = get_image_data_2bytes(address+y_plane_bytes_offset);
+    rgba.z = get_image_data_2bytes(address+u_plane_bytes_offset);
+    if (a_linesize != 0) {
+        rgba.w = get_image_data_2bytes(address+a_plane_bytes_offset);
+        return vec4(rgba) * norm_coeff;
+    } else {
+        return vec4(vec3(rgba.xyz) * norm_coeff, 1.0f);
+    }
+
+}
+
+vec4 fetch_rgba_pixel(ivec2 image_coord)
+{
+	if (pix_fmt == 10) {
+        return fetch_rgba_pixel_from_rgbf32(image_coord);
+    } else if (pix_fmt == 9) {
+        return fetch_rgba_pixel_from_rgba_64(image_coord);
+     }else if (pix_fmt == 8) {
+		return fetch_rgba_pixel_from_rgb_48(image_coord);
+	} else if (pix_fmt == 7) {
+		return fetch_rgba_pixel_from_gbr_planar(image_coord);
+	} else if (pix_fmt > 2) {
+		return fetch_rgba_pixel_from_rgba32(image_coord);
+	} else {
+		return fetch_rgba_pixel_from_rgb24(image_coord, pix_fmt == 2);
+	}
+}
+)";
+
+static const ui::viewport::GPUShaderPtr
+    ffmpeg_shader_yuv(new ui::opengl::OpenGLShader(ffmpeg_shader_uuid_yuv, the_shader_yuv));
+
+static const ui::viewport::GPUShaderPtr
+    ffmpeg_shader_rgb(new ui::opengl::OpenGLShader(ffmpeg_shader_uuid_rgb, the_shader_rgb));
 
 static const std::set<int> shader_supported_pix_formats = {
     AV_PIX_FMT_RGB24,       AV_PIX_FMT_BGR24,        AV_PIX_FMT_RGB48LE,
@@ -258,6 +489,15 @@ static int setup_video_buffer(AVCodecContext *ctx, AVFrame *ffmpeg_frame_, int /
 } // namespace
 
 namespace xstudio::media_reader::ffmpeg {
+
+void populate_shader_pix_format_info(
+    xstudio::utility::JsonStore &metadata,
+    const AVCodecID codec_id,
+    const AVPixelFormat pixel_format,
+    const AVColorRange color_range,
+    const AVColorSpace colorspace) {
+    set_shader_pix_format_info(metadata, codec_id, pixel_format, color_range, colorspace);
+}
 
 // The SWS_CS_* coefficient set matching a stream's colourspace. Only needed where
 // sws does the YUV to RGB conversion itself - everywhere else our own shader does
@@ -554,8 +794,6 @@ ImageBufPtr FFMpegStream::get_ffmpeg_frame_as_xstudio_image() {
         jsn["a_plane_bytes_offset"] = offsets[3];
     }
 
-    jsn["frame_width_pixels"] = ffmpeg_frame_->width;
-
     image_buffer->set_image_dimensions(Imath::V2i(ffmpeg_frame_->width, ffmpeg_frame_->height));
 
     // TODO: ColSci
@@ -564,18 +802,20 @@ ImageBufPtr FFMpegStream::get_ffmpeg_frame_as_xstudio_image() {
     // See http://stash/projects/RND/repos/showsetup_data/pull-requests/794/overview
     const bool is_dneg_mov   = utility::ends_with(format_context_->url, ".dneg.mov");
     AVColorRange color_range = ffmpeg_frame_->color_range;
-    if (is_dneg_mov && codec_->id == AV_CODEC_ID_DNXHD) {
+    if (is_dneg_mov && avc_stream_->codecpar->codec_id == AV_CODEC_ID_DNXHD) {
         color_range = AVCOL_RANGE_MPEG;
     }
 
     set_shader_pix_format_info(
         jsn,
-        codec_->id,
+        avc_stream_->codecpar->codec_id,
         (AVPixelFormat)ffmpeg_pixel_format,
         color_range,
         ffmpeg_frame_->colorspace);
 
     image_buffer->set_shader_params(jsn);
+    image_buffer->set_shader(
+        jsn.value("pix_fmt", 0) != 0 ? ffmpeg_shader_rgb : ffmpeg_shader_yuv);
 
     image_buffer->set_display_timestamp_seconds(
         double(ffmpeg_frame_->pts) * double(avc_stream_->time_base.num) /
@@ -772,14 +1012,22 @@ AudioBufPtr FFMpegStream::get_ffmpeg_frame_as_xstudio_audio() {
 
 FFMpegStream::FFMpegStream(
     AVFormatContext *fmt_ctx, AVStream *stream, int index, int thread_count, std::string path)
-    : stream_index_(index),
+    : FFMpegStreamInterface(fmt_ctx, stream, index, std::move(path)),
       format_context_(fmt_ctx),
-      avc_stream_(stream),
-      source_path(std::move(path)) {
-
+      avc_stream_(stream) {
     codec_type_   = avc_stream_->codecpar->codec_type;
     ffmpeg_frame_ = av_frame_alloc();
+    if (codec_type_ == AVMEDIA_TYPE_VIDEO)
+        stream_type_ = VIDEO_STREAM;
+
     codec_        = avcodec_find_decoder(avc_stream_->codecpar->codec_id);
+#ifdef __APPLE__
+    if (codec_type_ == AVMEDIA_TYPE_AUDIO &&
+        avc_stream_->codecpar->codec_id == AV_CODEC_ID_AAC) {
+        if (const AVCodec *aac_at = avcodec_find_decoder_by_name("aac_at"))
+            codec_ = aac_at;
+    }
+#endif
 
     codec_context_ = avcodec_alloc_context3(codec_);
 
@@ -831,13 +1079,6 @@ FFMpegStream::FFMpegStream(
         ffmpeg_frame_->height = avc_stream_->codecpar->height;
         ffmpeg_frame_->format = codec_context_->pix_fmt;
 
-        // store resolution and pixel aspect
-        resolution_ = Imath::V2f(avc_stream_->codecpar->width, avc_stream_->codecpar->height);
-        auto sar    = av_guess_sample_aspect_ratio(format_context_, avc_stream_, nullptr);
-        if (sar.num && sar.den) {
-            pixel_aspect_ = float(sar.num) / float(sar.den);
-        }
-
         // Note - gif decoder has AV_CODEC_CAP_DR1 flag, but it doesn't appear to work, i.e.
         // if xstudio takes over ffmpeg_frame_ buffer mem allocation decoding doesn't work
         // correctly and we get repeated frames in the stream decode
@@ -884,27 +1125,53 @@ FFMpegStream::FFMpegStream(
 
         if (is_mjpeg && avc_stream_->r_frame_rate.num != 0 &&
             avc_stream_->r_frame_rate.den != 0) {
-            fpsNum_     = avc_stream_->r_frame_rate.num;
-            fpsDen_     = avc_stream_->r_frame_rate.den;
+            fps_num_    = avc_stream_->r_frame_rate.num;
+            fps_den_    = avc_stream_->r_frame_rate.den;
             frame_rate_ = xstudio::utility::FrameRate(
-                static_cast<double>(fpsDen_) / static_cast<double>(fpsNum_));
+                static_cast<double>(fps_den_) / static_cast<double>(fps_num_));
         } else if (
             avc_stream_->avg_frame_rate.num != 0 && avc_stream_->avg_frame_rate.den != 0) {
-            fpsNum_     = avc_stream_->avg_frame_rate.num;
-            fpsDen_     = avc_stream_->avg_frame_rate.den;
+            fps_num_    = avc_stream_->avg_frame_rate.num;
+            fps_den_    = avc_stream_->avg_frame_rate.den;
             frame_rate_ = xstudio::utility::FrameRate(
-                static_cast<double>(fpsDen_) / static_cast<double>(fpsNum_));
+                static_cast<double>(fps_den_) / static_cast<double>(fps_num_));
         } else if (avc_stream_->r_frame_rate.num != 0 && avc_stream_->r_frame_rate.den != 0) {
-            fpsNum_     = avc_stream_->r_frame_rate.num;
-            fpsDen_     = avc_stream_->r_frame_rate.den;
+            fps_num_    = avc_stream_->r_frame_rate.num;
+            fps_den_    = avc_stream_->r_frame_rate.den;
             frame_rate_ = xstudio::utility::FrameRate(
-                static_cast<double>(fpsDen_) / static_cast<double>(fpsNum_));
+                static_cast<double>(fps_den_) / static_cast<double>(fps_num_));
         } else {
-            fpsNum_     = 0;
-            fpsDen_     = 0;
+            fps_num_    = 0;
+            fps_den_    = 0;
             frame_rate_ = xstudio::utility::FrameRate(timebase::k_flicks_24fps);
         }
     }
+}
+
+FFMpegStreamInterface::FFMpegStreamInterface(
+    AVFormatContext *fmt_ctx, AVStream *stream, int index, std::string path)
+    : stream_index_(index), stream_data_{}, source_path(std::move(path)) {
+    stream_data_.resolution         = {stream->codecpar->width, stream->codecpar->height};
+    stream_data_.codec_id           = stream->codecpar->codec_id;
+    stream_data_.time_base          = stream->time_base;
+    stream_data_.duration           = stream->duration;
+    stream_data_.format_duration    = fmt_ctx->duration;
+    stream_data_.frame_count        = stream->nb_frames;
+    stream_data_.average_frame_rate = stream->avg_frame_rate;
+    stream_data_.tags               = stream->metadata;
+    stream_data_.dneg_mov           = utility::ends_with(fmt_ctx->url, ".dneg.mov");
+    const auto sar                  = av_guess_sample_aspect_ratio(fmt_ctx, stream, nullptr);
+    stream_data_.pixel_aspect = sar.num && sar.den ? float(sar.num) / float(sar.den) : 1.0f;
+
+    if (stream->avg_frame_rate.num && stream->avg_frame_rate.den) {
+        fps_num_ = stream->avg_frame_rate.num;
+        fps_den_ = stream->avg_frame_rate.den;
+    } else if (stream->r_frame_rate.num && stream->r_frame_rate.den) {
+        fps_num_ = stream->r_frame_rate.num;
+        fps_den_ = stream->r_frame_rate.den;
+    }
+    frame_rate_ = fps_num_ && fps_den_ ? utility::FrameRate(double(fps_den_) / double(fps_num_))
+                                       : utility::FrameRate(timebase::k_flicks_24fps);
 }
 
 FFMpegStream::~FFMpegStream() {
@@ -922,7 +1189,9 @@ FFMpegStream::~FFMpegStream() {
         sws_freeContext(sws_context_);
 }
 
-void FFMpegStream::set_virtual_frame_rate(const utility::FrameRate &vfr) { frame_rate_ = vfr; }
+void FFMpegStreamInterface::set_virtual_frame_rate(const utility::FrameRate &vfr) {
+    frame_rate_ = vfr;
+}
 
 int64_t FFMpegStream::current_frame() {
 
@@ -933,21 +1202,12 @@ int64_t FFMpegStream::current_frame() {
     if (current_frame_ != CURRENT_FRAME_UNKNOWN)
         return current_frame_;
 
-    current_frame_ = 0;
-    if (fpsNum_) {
-        current_frame_ = int(round(
-            double(
-                (ffmpeg_frame_->best_effort_timestamp) * avc_stream_->time_base.num * fpsNum_) /
-            double(avc_stream_->time_base.den * fpsDen_)));
-    } else {
-        current_frame_ = ((ffmpeg_frame_->best_effort_timestamp) * avc_stream_->time_base.num) /
-                         (avc_stream_->time_base.den);
-    }
+    current_frame_ = frame_for_timestamp(ffmpeg_frame_->best_effort_timestamp);
 
     return current_frame_;
 }
 
-int64_t FFMpegStream::frame_to_pts(int ffmpeg_frame_) const {
+int64_t FFMpegStreamInterface::frame_to_pts(int ffmpeg_frame_) const {
 
     return seconds_to_pts(double(ffmpeg_frame_) * frame_rate().to_seconds());
 }
@@ -1182,43 +1442,49 @@ int FFMpegStream::send_packet(AVPacket *avc_packet_) {
 
 void FFMpegStream::flush_buffers() { avcodec_flush_buffers(codec_context_); }
 
-double FFMpegStream::duration_seconds() const {
-
-    if (avc_stream_->time_base.num &&
-        avc_stream_->duration != std::numeric_limits<int64_t>::lowest()) {
-
-        return double(avc_stream_->duration * avc_stream_->time_base.num) /
-               double(avc_stream_->time_base.den);
-
-    } else {
-        // stream duration is not known. Applying some rules based on trial and
-        // error investigation.
-        if (format_context_->duration > 0 &&
-            avc_stream_->duration == std::numeric_limits<int64_t>::lowest()) {
-            // I've found that on MKV/VP8 (webm) sources, if duration is set on the
-            // AVFormatContext it is stated in microseconds (AV_TIME_BASE), not in the timebase
-            // of the AVStream. Undocumented behaviour in ffmpeg, of course.
-            return double(format_context_->duration) * 0.000001;
-        } else if (avc_stream_->nb_frames > 0 && avc_stream_->avg_frame_rate.num) {
-            // maybe we know the number of frames and ffmpeg_frame_ rate
-            return double(avc_stream_->nb_frames * avc_stream_->avg_frame_rate.den) /
-                   double(avc_stream_->avg_frame_rate.num);
-        } else if (avc_stream_->time_base.num) {
-            // single ffmpeg_frame_ source
-            return double(avc_stream_->time_base.num) / double(avc_stream_->time_base.den);
-        }
-    }
-    // fallback, assume single ffmpeg_frame_ source
+double FFMpegStreamInterface::duration_seconds() const {
+    if (stream_data_.time_base.num &&
+        stream_data_.duration != std::numeric_limits<int64_t>::lowest())
+        return double(stream_data_.duration * stream_data_.time_base.num) /
+               double(stream_data_.time_base.den);
+    if (stream_data_.format_duration > 0 &&
+        stream_data_.duration == std::numeric_limits<int64_t>::lowest())
+        return double(stream_data_.format_duration) * 0.000001;
+    if (stream_data_.frame_count > 0 && stream_data_.average_frame_rate.num)
+        return double(stream_data_.frame_count * stream_data_.average_frame_rate.den) /
+               double(stream_data_.average_frame_rate.num);
+    if (stream_data_.time_base.num)
+        return double(stream_data_.time_base.num) / double(stream_data_.time_base.den);
     return frame_rate().to_seconds();
 }
 
-int FFMpegStream::duration_frames() const {
-
-    if (stream_type_ == VIDEO_STREAM && !fpsDen_) {
-        // no average ffmpeg_frame_ rate defined, assume it's a single pic
+int FFMpegStreamInterface::duration_frames() const {
+    if (stream_type() == VIDEO_STREAM && !fps_den_)
         return 1;
+    return int(round(duration_seconds() / frame_rate().to_seconds()));
+}
+
+int64_t FFMpegStreamInterface::seconds_to_pts(const double seconds) const {
+    return stream_data_.time_base.num ? int64_t(
+                                            seconds * double(stream_data_.time_base.den) /
+                                            double(stream_data_.time_base.num))
+                                      : 0;
+}
+
+double FFMpegStreamInterface::pts_to_seconds(const int64_t pts) const {
+    return stream_data_.time_base.den
+               ? double(pts) * double(stream_data_.time_base.num) /
+                     double(stream_data_.time_base.den)
+               : 0.0;
+}
+
+int64_t FFMpegStreamInterface::frame_for_timestamp(const int64_t timestamp) const {
+    if (fps_num_) {
+        return int(round(
+            double(timestamp * stream_data_.time_base.num * fps_num_) /
+            double(stream_data_.time_base.den * fps_den_)));
     }
-    return (int)round(duration_seconds() / frame_rate().to_seconds());
+    return timestamp * stream_data_.time_base.num / stream_data_.time_base.den;
 }
 
 
