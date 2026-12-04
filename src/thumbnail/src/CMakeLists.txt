@@ -12,7 +12,7 @@ if (USE_VCPKG)
 
 	create_component(thumbnail ${XSTUDIO_GLOBAL_VERSION} "${LINK_DEPS}")
 	target_include_directories(thumbnail PRIVATE JPEG::JPEG)
-	target_link_libraries(thumbnail PRIVATE $<IF:$<TARGET_EXISTS:libjpeg-turbo::turbojpeg>,libjpeg-turbo::turbojpeg,libjpeg-turbo::turbojpeg-static>)
+	target_link_libraries(thumbnail PRIVATE $<IF:$<TARGET_EXISTS:libjpeg-turbo::jpeg>,libjpeg-turbo::jpeg,libjpeg-turbo::jpeg-static>)
 
 else()
 

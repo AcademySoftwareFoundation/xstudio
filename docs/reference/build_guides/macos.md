@@ -21,7 +21,7 @@ We require these packages to be installed to proceed. xSTUDIO uses Ninja as its 
     brew install autoconf
     brew install autoconf-archive
 
-### Download and install Qt 6.5.3 SDK
+### Download and install Qt 6.8.3 SDK
 
 Follow [these instructions](downloading_qt.md)
 
@@ -30,7 +30,7 @@ Follow [these instructions](downloading_qt.md)
 To build xSTUDIO we need a number of other open source software packages. We use the VCPKG package manager to do this. All that we need to do is download the repo and run the bootstrap script before we build xstudio. Run these commands in a terminal:
 
     git clone https://github.com/microsoft/vcpkg.git
-    git -C vcpkg checkout c2aeddd80357b17592e59ad965d2adf65a19b22f
+    git -C vcpkg checkout 9fa95bf687fa6ae7f2da0673a8067e5fc1515c27
     ./vcpkg/bootstrap-vcpkg.sh
 
 ### Download the xSTUDIO repo
@@ -43,7 +43,7 @@ Download from github in the usual manner. Enter the root folder of the repo and 
 
 ### Tell CMake where Qt is installed
 
-CMake needs to know where your Qt 6.5.3 SDK is installed. Create a `CMakeUserPresets.json` file alongside `CMakePresets.json` in the repo root. This file is gitignored, so your local path won't be committed. The user preset should have a different name from the tracked preset it inherits from, and add `Qt6_DIR` to `cacheVariables`. For example, if user Mary Jane downloaded Qt into her home folder:
+CMake needs to know where your Qt 6.8.3 SDK is installed. Create a `CMakeUserPresets.json` file alongside `CMakePresets.json` in the repo root. This file is gitignored, so your local path won't be committed. The user preset should have a different name from the tracked preset it inherits from, and add `Qt6_DIR` to `cacheVariables`. For example, if user Mary Jane downloaded Qt into her home folder:
 
     {
       "version": 3,
@@ -52,7 +52,7 @@ CMake needs to know where your Qt 6.5.3 SDK is installed. Create a `CMakeUserPre
           "name": "MacOSReleaseLocal",
           "inherits": "MacOSNinjaRelease",
           "cacheVariables": {
-            "Qt6_DIR": "/Users/maryjane/Qt/6.5.3/macos/lib/cmake/Qt6"
+            "Qt6_DIR": "/Users/maryjane/Qt/6.8.3/macos/lib/cmake/Qt6"
           }
         }
       ]
