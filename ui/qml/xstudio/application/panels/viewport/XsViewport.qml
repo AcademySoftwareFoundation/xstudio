@@ -237,7 +237,7 @@ Viewport {
     }
 
     property var snapshotDialog
-    function doSnapshot() {
+    function openSnapshotDialog() {
         studio.setupSnapshotViewport(view.playheadActorAddress())
         if (snapshotDialog == undefined) {
             snapshotDialog = Qt.createQmlObject('import xStudio 1.0; XsSnapshotDialog { viewerWidth:view.width; viewerHeight: view.height}', appWindow)
