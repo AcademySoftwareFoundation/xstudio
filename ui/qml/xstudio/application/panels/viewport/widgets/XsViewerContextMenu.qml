@@ -45,9 +45,9 @@ XsPopupMenu {
         menuItemPosition: 2
         menuModelName: btnMenu.menu_model_name
         hotkeyUuid: fullscreen_hotkey.uuid
-        isChecked: appWindow.fullscreen
+        isChecked: appWindow.visibility === Window.FullScreen
         onActivated: {
-            appWindow.fullscreen = !appWindow.fullscreen
+            appWindow.toggleFullscreen()
         }
         panelContext: btnMenu.panelContext
     }
