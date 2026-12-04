@@ -60,6 +60,7 @@ class PixelProbeHUD : public plugin::HUDPluginBase {
     module::BooleanAttribute *show_code_values_;
     module::BooleanAttribute *show_raw_pixel_values_;
     module::BooleanAttribute *show_linear_pixel_values_;
+    module::BooleanAttribute *show_exposure_value_;
     module::BooleanAttribute *show_final_screen_rgb_pixel_values_;
     module::IntegerAttribute *value_precision_;
 

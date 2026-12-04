@@ -126,15 +126,16 @@ class Playlist(Container, NotificationHandler, JsonStoreHandler):
         """
         if isinstance(path, URI):
             result = self.connection.request_receive(self.remote, add_media_atom(), path, False, before_uuid)[0]
+            result = result[0] # above returns UuidActorVector instead of UuidActor
         else:
             ppp = parse_posix_path(path)
             name = Path(path).name.split(".", 1)[0] # this is to match what happens internally with a URI above
 
             if not str(ppp[1]) and frame_list is None:
-                result = self.connection.request_receive(self.remote, add_media_atom(), path, ppp[0], before_uuid)[0]
+                result = self.connection.request_receive(self.remote, add_media_atom(), name, ppp[0], before_uuid)[0]
             else:
                 result = self.connection.request_receive(
-                    self.remote, add_media_atom(), path, ppp[0], ppp[1] if frame_list is None else frame_list, before_uuid
+                    self.remote, add_media_atom(), name, ppp[0], ppp[1] if frame_list is None else frame_list, before_uuid
                 )[0]
 
         return Media(self.connection, result.actor, result.uuid)

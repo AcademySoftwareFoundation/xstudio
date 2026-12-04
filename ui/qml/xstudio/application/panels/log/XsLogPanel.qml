@@ -121,6 +121,7 @@ Item{
                 flickableDirection: Flickable.AutoFlickDirection
                 boundsBehavior: Flickable.StopAtBounds
                 highlightRangeMode: ListView.ApplyRange
+                highlightMoveDuration: 100
                 clip: true
 
                 ScrollBar.vertical: XsScrollBar {

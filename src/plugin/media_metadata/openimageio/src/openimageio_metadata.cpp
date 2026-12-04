@@ -88,6 +88,7 @@ MMCertainty OpenImageIOMediaMetadata::supported(
                         in->close();
                         result = possible;
                     }
+                    OIIO::geterror(); // clear any errors
                 }
             } else
                 result = from_string(value);
