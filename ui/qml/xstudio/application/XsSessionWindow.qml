@@ -466,6 +466,27 @@ ApplicationWindow {
     property alias presentation_mode_hotkey: presentation_mode_hotkey
     property alias fullscreen_hotkey: fullscreen_hotkey
 
+
+    // add hotkeys for setting flag colours on currently viewed media
+    Repeater {
+        model: flagColours.length
+        Item {
+            XsHotkey {
+                sequence: "Ctrl+Alt+" + index
+                name: "Set flag #" + index + ": " + flagColours[index].name
+                description: "Set flag #" + index + ": " + flagColours[index].name
+                context: "any"
+                componentName: "Media List"
+
+                onActivated: {
+                    var media_idx = theSessionData.searchRecursive(
+                        currentPlayhead.mediaUuid, "actorUuidRole", viewportCurrentMediaContainerIndex)
+                    theSessionData.set(media_idx, flagColours[index].colour, "flagColourRole")
+                }
+            }
+        }
+    }
+
     /*****************************************************************
      *
      * This item provides methods for simple dialogs. We instantiate
