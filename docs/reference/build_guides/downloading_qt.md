@@ -12,20 +12,22 @@ First, make sure you have Python 3 and `pip` available, then install `aqtinstall
 
     pip install aqtinstall
 
-Then download Qt 6.5.3 for your platform. Choose the command that matches your OS:
+Then download Qt 6.8.3 (or 6.5.3) for your platform. Choose the command that matches your OS:
 
     # Linux (gcc x86_64)
-    aqt install-qt linux desktop 6.5.3 gcc_64 -O ~/Qt -m qtimageformats
+    aqt install-qt linux desktop 6.8.3 gcc_64 -O ~/Qt -m qtimageformats -m qtpdf
 
     # macOS (universal: ARM + Intel)
-    aqt install-qt mac desktop 6.5.3 clang_64 -O ~/Qt -m qtimageformats
+    aqt install-qt mac desktop 6.8.3 clang_64 -O ~/Qt -m qtimageformats -m qtpdf
 
     # Windows (MSVC 2019 64-bit, in PowerShell)
-    aqt install-qt windows desktop 6.5.3 win64_msvc2019_64 -O C:\Qt -m qtimageformats
+    aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt -m qtimageformats -m qtpdf
 
 The `-m qtimageformats` flag installs the extra 'Qt Image Formats' module that xSTUDIO requires. The `-O` flag specifies the output directory — feel free to change it, but make a note of the path as you will need it later when setting `Qt6_DIR` in your build environment.
 
-After the command finishe, you will have a Qt installation layout identical to what the GUI installer produces, e.g. `~/Qt/6.5.3/gcc_64/` on Linux, `~/Qt/6.5.3/macos/` on macOS, or `C:\Qt\6.5.3\msvc2019_64\` on Windows.
+The `-m qtpdf` flag installs the 'Qt PDF' module. If present this will enable the pdf media reader.
+
+After the command finishe, you will have a Qt installation layout identical to what the GUI installer produces, e.g. `~/Qt/6.8.3/gcc_64/` on Linux, `~/Qt/6.8.3/macos/` on macOS, or `C:\Qt\6.8.3\msvc2022_64\` on Windows.
 
 ### Option B: Running the Qt installer (GUI)
 
@@ -35,9 +37,9 @@ Run the installer app. Before you can proceed you must register with Qt if you a
 
 ![Qt Installer](qt_inst1.jpg)
 
-#### Select Qt 6.5.3 components (Option B only)
+#### Select Qt 6.8.3 components (Option B only)
 
-Now you must select the correct version of Qt to download. The required version is **6.5.3**. Epand the 'Qt' item in the list, then expand the Qt 6.5.3 below that. You only need to check the following option within the list under 6.5.3, depending on your platform:
+Now you must select the correct version of Qt to download. The required version is **6.8.3**. Epand the 'Qt' item in the list, then expand the Qt 6.8.3 below that. You only need to check the following option within the list under 6.8.3, depending on your platform:
 
 * Apple: **macOS**
 * Windows: **MSVC 2019 64-bit**

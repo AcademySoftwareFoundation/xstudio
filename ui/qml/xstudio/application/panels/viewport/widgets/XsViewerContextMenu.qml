@@ -225,7 +225,7 @@ XsPopupMenu {
         menuItemPosition: 29 //30
         menuModelName: btnMenu.menu_model_name
         onActivated: {
-            view.doSnapshot()
+            view.openSnapshotDialog()
         }
         panelContext: btnMenu.panelContext
         Component.onCompleted: {

@@ -103,11 +103,9 @@ set(ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 # Generated headers (e.g. QML export headers) live in the build tree, not the source tree.
 include_directories(${CMAKE_BINARY_DIR}/gen-include)
 
+set(CMAKE_CXX_STANDARD 20)
 if(WIN32)
-  set(CMAKE_CXX_STANDARD 20)
   add_compile_definitions($<$<CONFIG:Debug>:_ITERATOR_DEBUG_LEVEL=0>)
-else()
-  set(CMAKE_CXX_STANDARD 17)
 endif()
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -190,7 +188,7 @@ if(ENABLE_CLANG_TIDY)
     set(CMAKE_EXPORT_COMPILE_COMMANDS "ON")
     add_custom_target(
         clang-tidy
-        COMMAND ${CLANG_TIDY_COMMAND} -use-color -quiet -extra-arg="-std=c++17 -I${CLANG_PATH}/lib/clang/20/include"
+        COMMAND ${CLANG_TIDY_COMMAND} -use-color -quiet -extra-arg="-std=c++20 -I${CLANG_PATH}/lib/clang/20/include"
         USES_TERMINAL
     )
   endif()
@@ -248,7 +246,7 @@ if (USE_VCPKG)
     message(FATAL_ERROR "Failed to ensurepip.")
   else()
     execute_process(
-      COMMAND "${Python_EXECUTABLE}" -m pip install setuptools sphinx breathe sphinx-rtd-theme OpenTimelineIO-Plugins importlib_metadata zipp numpy pyyaml fileseq myst-parser
+      COMMAND "${Python_EXECUTABLE}" -m pip install setuptools sphinx breathe sphinx-rtd-theme OpenTimelineIO-Plugins importlib_metadata zipp numpy==2.3.5 pyyaml fileseq myst-parser
       RESULT_VARIABLE PIP_RESULT
     )
     if(PIP_RESULT)

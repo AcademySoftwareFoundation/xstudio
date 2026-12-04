@@ -58,7 +58,7 @@ $VcpkgRoot = if ($env:VCPKG_ROOT) {
     Join-Path (Split-Path -Parent $RepoRoot) 'vcpkg'
 }
 
-$Qt6Dir = Join-Path $QtRoot "$($env:QT_VERSION)\msvc2019_64\lib\cmake\Qt6"
+$Qt6Dir = Join-Path $QtRoot "$($env:QT_VERSION)\msvc2022_64\lib\cmake\Qt6"
 $VcpkgExe = Join-Path $VcpkgRoot 'vcpkg.exe'
 $BuildDir = Join-Path $RepoRoot 'build'
 

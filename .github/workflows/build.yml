@@ -258,7 +258,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ env.QT_ROOT }}
-          key: qt-${{ steps.pins.outputs.qt_version }}-win-msvc2019_64-imageformats-pdf
+          key: qt-${{ steps.pins.outputs.qt_version }}-win-msvc2022_64-imageformats-pdf
 
       # Before msvc-dev-cmd: that action overwrites VCPKG_ROOT with the VS-bundled copy.
       - name: Bootstrap vcpkg
