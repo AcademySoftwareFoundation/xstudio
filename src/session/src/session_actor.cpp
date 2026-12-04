@@ -2029,7 +2029,6 @@ caf::message_handler SessionActor::message_handler() {
                                 // No parent playhead
                                 mail(utility::uuid_atom_v).request(live_playhead, infinite).then(
                                     [=](const utility::Uuid & plyheaid) {
-                                        std::cerr << "plyheaid " << to_string(plyheaid) << "\n";
                                         mail(
                                             utility::event_atom_v,
                                             ui::viewport::viewport_playhead_atom_v,

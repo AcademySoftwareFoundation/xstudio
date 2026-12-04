@@ -99,7 +99,6 @@ int samples_per_frame(const utility::FrameRate &rate) {
 
 extern "C" {
 plugin_manager::PluginFactoryCollection *plugin_factory_collection_ptr() {
-    std::cerr << "Sync Test Media Reader plugin_factory_collection_ptr()" << std::endl;
     return new plugin_manager::PluginFactoryCollection(
         std::vector<std::shared_ptr<plugin_manager::PluginFactory>>(
             {std::make_shared<MediaReaderPlugin<MediaReaderActor<SyncTestImageReader>>>(
@@ -141,7 +140,7 @@ ImageBufPtr SyncTestImageReader::image(const media::AVFrameID &mptr) {
         bg_exr = ImageBufPtr(new ImageBuffer(shader_uuid, jsn));
 
         bg_exr->allocate(w*h*4*sizeof(half));
-        Imf_3_1::Rgba* buf = reinterpret_cast<Imf_3_1::Rgba *>(bg_exr->buffer());
+        Imf::Rgba *buf = reinterpret_cast<Imf::Rgba *>(bg_exr->buffer());
 
         exr.setFrameBuffer(buf - dw.min.x - dw.min.y * w, 1, w);
         exr.readPixels(dw.min.y, dw.max.y);
