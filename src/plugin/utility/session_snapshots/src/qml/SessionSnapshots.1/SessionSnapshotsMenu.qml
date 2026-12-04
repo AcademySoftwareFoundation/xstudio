@@ -30,11 +30,67 @@ XsMenuItemNew {
 		id: clipboard
 	}
 
+	property var snapshotSavePath
+
+	function __saveSelected(buttonResult) {
+		if (buttonResult == "Cancel") {
+            dialogHelpers.messageDialogFunc("Snapshot Save Cancelled", "Snapshot save has been cancelled. Consider trying again!", "OK")
+			return
+		}
+		file_functions.saveSelectionAs(snapshotSavePath)      
+	}
+
+	function __save(buttonResult) {
+		if (buttonResult == "Cancel") {
+            dialogHelpers.messageDialogFunc("Snapshot Save Cancelled", "Snapshot save has been cancelled. Consider trying again!", "OK")
+			return
+		}
+		file_functions.saveSessionAs(snapshotSavePath)      
+	}
+
+    function saveSnapshotAs(savePath, selectionOnly, chaser) {
+		
+		snapshotSavePath = savePath
+        if (savePath != sessionPath) {
+
+            // saving a snapshot to a new path. Check if the file exists. If
+			// it does warn the user they could overwrite someone else's work
+            if (helpers.fileExists(savePath)) {
+                dialogHelpers.multiChoiceDialog(
+                    selectionOnly ? __saveSelected : __save,
+                    "Warning! Snapshot overwrite requested.",
+                    "The snapshot file \"" + savePath + "\" already exists. Are you sure you want to overwrite this file, as you may erase someone else's work?",
+                    ["Cancel", "Overwrite"]
+                )
+            } else {
+                if (selectionOnly) {
+                    file_functions.saveSelectionAs(savePath, undefined, chaser)                    
+                } else {
+                    file_functions.saveSessionAs(savePath, undefined, chaser)                    
+                }
+            }
+        } else {
+            if (file_functions.sessionMTime.getTime() != helpers.getFileMTime(savePath).getTime()) {
+
+                dialogHelpers.errorDialogFunc(
+                    "Unable to Save Snapshot!",
+                    "This snapshot file \"" + savePath + "\" has been modified by something or someone else! Saving now would erase their work. Try again with a new snapshot name.")
+
+            } else {
+                if (selectionOnly) {
+                    file_functions.saveSelectionAs(savePath, undefined, chaser)                    
+                } else {
+                    file_functions.saveSessionAs(savePath, undefined, chaser)                    
+                }
+			}
+        }
+    }
+
 	function saveSnapshot(snapshot_name, button) {
 
 		if (button != "Save Snapshot") return
 		let path = snapshotModel.buildSavePath(action_idx, snapshot_name)
-		file_functions.saveSessionAs(path, undefined, doRescan)
+		saveSnapshotAs(path, false, doRescan)
 
 	}
 
@@ -42,7 +98,7 @@ XsMenuItemNew {
 
 		if (button != "Save Snapshot") return
 		let path = snapshotModel.buildSavePath(action_idx, snapshot_name)
-		file_functions.saveSelectionAs(path, undefined, doRescan)
+		saveSnapshotAs(path, true, doRescan)
 	}
 
 	function doRescan() {
@@ -103,11 +159,11 @@ XsMenuItemNew {
 				loader.item.visible = true
 
 			} else if (action_type == "SNAPSHOT_SAVE") {
-				file_functions.saveSessionAs(path)
+				saveSnapshotAs(path, false)
 			} else if (action_type == "SNAPSHOT_COPY_PATH") {
 				clipboard.text = helpers.pathFromURL(path)
 			} else if (action_type == "SNAPSHOT_SAVE_SELECTED") {
-				file_functions.saveSelectionAs(path)
+				saveSnapshotAs(path, true)
 			} else if (action_type == "SNAPSHOT_SAVEAS") {
 				dialogHelpers.textInputDialog(
 					saveSnapshot,

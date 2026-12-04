@@ -283,12 +283,20 @@ class ImageBufPtr : public std::shared_ptr<ImageBuffer> {
         return transient_data().when_to_display_;
     }
 
+    [[nodiscard]] const utility::JsonStore &extra_shader_uniforms() const {
+        return transient_data().extra_shader_uniforms_;
+    }
+    utility::JsonStore &extra_shader_uniforms() {
+        return transient_data().extra_shader_uniforms_;
+    }
+
   private:
     struct SidecarData {
 
         std::map<utility::Uuid, utility::BlindDataObjectPtr> plugin_blind_data_;
         colour_pipeline::ColourPipelineDataPtr colour_pipe_data_;
         utility::JsonStore colour_pipe_uniforms_;
+        utility::JsonStore extra_shader_uniforms_;
         utility::time_point when_to_display_;
         Imath::M44f intrinsic_transform_;
         Imath::M44f layout_transform_;

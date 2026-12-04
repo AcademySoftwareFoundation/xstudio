@@ -57,9 +57,13 @@ void blocking_loader(
 
     // event::send_event(self, event_msg);
 
-    auto items = utility::scan_posix_path(
-        to_string(path).find("http") == 0 ? to_string(path) : uri_to_posix_path(path),
-        recursive ? -1 : 0);
+    std::vector<std::pair<caf::uri, FrameList>> items;
+    if (path.scheme() == "file" || path.scheme().empty()) {
+        items = utility::scan_posix_path(uri_to_posix_path(path), recursive ? -1 : 0);
+    } else {
+        items.emplace_back(path, utility::FrameList());
+    }
+        
     std::sort(
         std::begin(items),
         std::end(items),
@@ -653,7 +657,7 @@ caf::message_handler PlaylistActor::message_handler() {
 
             mail(utility::event_atom_v, loading_media_atom_v, true).send(base_.event_group());
 
-            if (path.scheme() == "file" or path.scheme().find("http") == 0) {
+            if (path.scheme() == "file" or path.scheme().find("http") == 0 or path.scheme().find("xstudio") == 0) {
                 spawn(
                     blocking_loader,
                     rp,
@@ -1115,7 +1119,7 @@ caf::message_handler PlaylistActor::message_handler() {
             // there MUST be a better way!!!
             /*mail(atom1, atom2, atom3, clip_id, status, track_id, stack_id, timeline_id, base_.uuid())
                 .send(base_.event_group());*/
-        },        
+        },
 
         [=](utility::event_atom, utility::change_atom, media::rotation_atom, float) {},
 
@@ -2237,7 +2241,8 @@ void PlaylistActor::add_media(
                     open_media_reader(ua.actor());
             },
             [=](error &err) mutable {
-                log_caf_error(err, spdlog::level::warn, to_string(ua.actor()));
+                // silence as it's spammy when media has no sources.
+                // log_caf_error(err, spdlog::level::warn, to_string(ua.actor()));
                 send_content_changed_event();
                 base_.send_changed();
                 rp.deliver(ua);

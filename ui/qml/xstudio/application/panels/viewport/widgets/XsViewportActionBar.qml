@@ -24,10 +24,20 @@ Item{
     // this gives us access to the 'role' data of the entry in the session model
     // for the current on-screen media SOURCE
     property var fileName: {
+        let rt = ""
         if (typeof(viewportPlayhead.playheadImageURI) == "string") {
-            return helpers.fileFromURL(viewportPlayhead.playheadImageURI)
+            rt = helpers.fileFromURL(viewportPlayhead.playheadImageURI)
         }
-        return ""
+        if (typeof(viewportPlayhead.playheadAudioURI) == "string") {
+            if (viewportPlayhead.playheadAudioURI == "no audio") {
+                rt += " / no audio"
+            } else {
+                let aud = helpers.fileFromURL(viewportPlayhead.playheadAudioURI)
+                if (aud != "" && aud != rt)
+                    rt += " / " + aud
+            }
+        }
+        return rt
     }
 
     RowLayout{

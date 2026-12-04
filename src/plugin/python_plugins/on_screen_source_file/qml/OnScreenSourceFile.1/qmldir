@@ -1,0 +1,3 @@
+module OnScreenSourceFile
+
+OnScreenSourceFileOverlay 1.0 OnScreenSourceFileOverlay.qml

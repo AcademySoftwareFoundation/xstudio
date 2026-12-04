@@ -145,6 +145,7 @@ class DNegMediaHook : public MediaHook {
         static auto pq_stalk_uuid = json::json_pointer("/metadata/ivy/version/id");
         static auto sg_stalk_uuid =
             json::json_pointer("/metadata/shotgun/version/attributes/sg_ivy_dnuuid");
+        static auto sidecar_data = json::json_pointer("/metadata/conform/otio_sidecar_metadata");
 
         auto meta = R"({})"_json;
 
@@ -153,6 +154,18 @@ class DNegMediaHook : public MediaHook {
         }
 
         try {
+
+            if (media_metadata.contains(sidecar_data)) {
+                const auto & sidecar = media_metadata.at(sidecar_data);
+                if (sidecar.is_object()) {
+                    for (auto it = sidecar.begin(); it != sidecar.end(); ++it) {
+
+                        meta[it.key()] = it.value();
+
+                    }
+                }
+            }
+
             if (media_metadata.contains(pq_stalk_uuid))
                 meta["DNEG_MEDIA_STALK_DNUUID"] = media_metadata.at(pq_stalk_uuid);
             else if (media_metadata.contains(sg_stalk_uuid))

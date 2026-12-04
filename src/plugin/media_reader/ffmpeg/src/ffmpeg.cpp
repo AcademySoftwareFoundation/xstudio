@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <filesystem>
 
 #include <iostream>
@@ -300,7 +301,7 @@ AudioBufPtr FFMpegMediaReader::audio(const media::AVFrameID &mptr) {
         // from the one we're interested in, then create a new audio_decoder.
         if (!audio_decoder || audio_decoder->path() != path) {
             audio_decoder.reset(new FFMpegDecoder(
-                path, soundcard_sample_rate_, default_rate_, mptr.stream_id(), prefs_));
+                path, soundcard_sample_rate_, mptr.rate() == timebase::k_flicks_zero_seconds ? default_rate_ : mptr.rate(), mptr.stream_id(), prefs_, true));
         }
 
         AudioBufPtr rt;
@@ -317,7 +318,7 @@ AudioBufPtr FFMpegMediaReader::audio(const media::AVFrameID &mptr) {
 
         if (audio_decoder->frame_rate() != mptr.rate()) {
             // The media rate has been overridden, meaning we need to stretch or
-            // shrink the audio buffer to match
+            // shrink the audio buffer to match            
             rt->set_new_sample_rate(rt->sample_rate(), mptr.rate().to_flicks());
         }
 
@@ -398,6 +399,39 @@ xstudio::media::MediaDetail FFMpegMediaReader::detail(const caf::uri &uri) const
             1.0f,
             -1));
     }*/
+
+    auto best_video = t_decoder.get_best_video_stream();
+    auto best_audio = t_decoder.get_best_video_stream(best_video);
+
+    // images first, then highest resolution, highest frame rate, longest duration
+    std::stable_sort(
+        streams.begin(),
+        streams.end(),
+        [best_video,best_audio](const media::StreamDetail &a, const media::StreamDetail &b) {
+            if (a.media_type_ != b.media_type_)
+                return a.media_type_ < b.media_type_;
+
+            if(a.index_ == best_video or a.index_ == best_audio)
+                return true;
+
+            const auto pixels_a = a.resolution_.x * a.resolution_.y;
+            const auto pixels_b = b.resolution_.x * b.resolution_.y;
+            if (pixels_a != pixels_b)
+                return pixels_a > pixels_b;
+
+            const auto fr_a = a.duration_.rate();
+            const auto fr_b = b.duration_.rate();
+            if (fr_a != fr_b)
+                return fr_a > fr_b;
+
+            const auto sec_a = a.duration_.seconds();
+            const auto sec_b = b.duration_.seconds();
+
+            if ( sec_a != sec_b)
+                return sec_a > sec_b;
+
+            return a.index_ < b.index_;
+        });
 
     return xstudio::media::MediaDetail(name(), streams, t_decoder.first_frame_timecode());
 }

@@ -113,7 +113,8 @@ StringOutActor::StringOutActor(caf::actor_config &cfg, const utility::UuidActorV
             auto sender = caf::actor_cast<caf::actor>(current_sender());
             for (auto &s : source_actors_) {
                 if (s.actor() == sender) {
-                    source_frames_[s.uuid()].reset();
+                    source_video_frames_[s.uuid()].reset();
+                    source_audio_frames_[s.uuid()].reset();
                 }
             }
             mail(
@@ -154,53 +155,115 @@ void StringOutActor::build_frame_map(
     const utility::FrameRate &override_rate,
     caf::typed_response_promise<media::FrameTimeMapPtr> rp) {
 
-
     auto count = std::make_shared<int>(0);
 
-    for (auto &c : source_actors_) {
-        // we already have frames for this source
-        if (source_frames_[c.uuid()])
-            continue;
-
-        (*count)++;
-
-        auto source_uuid = c.uuid();
-        mail(media::get_media_pointers_atom_v, media_type, tsm, override_rate)
-            .request(c.actor(), infinite)
+    auto get_media_frame_pointers = [=](const media::MediaType __media_type, const utility::UuidActor &source_actor) mutable {
+        mail(media::get_media_pointers_atom_v, __media_type, tsm, override_rate)
+            .request(source_actor.actor(), infinite)
             .then(
-                [=](const media::FrameTimeMapPtr &mpts) mutable {
-                    source_frames_[source_uuid] = mpts;
+                [=](const media::FrameTimeMapPtr &frames) mutable {
+                    if (__media_type == media::MT_IMAGE) {
+                        source_video_frames_[source_actor.uuid()] = frames;
+                    } else if (__media_type == media::MT_AUDIO) {
+                        source_audio_frames_[source_actor.uuid()] = frames;
+                    }
                     (*count)--;
                     if (!(*count)) {
-                        finalise_frame_map(rp);
+                        finalise_frame_map(rp, media_type);
                     }
                 },
                 [=](caf::error &err) mutable {
                     (*count)--;
                     if (!(*count)) {
-                        finalise_frame_map(rp);
+                        finalise_frame_map(rp, media_type);
                     }
                 });
-    }
+    };
 
+    // when evaluating frames for audio, we also need to fetch all the video frames.
+    // This is because the druation of the set of audio frames must exactly match
+    // the duration of the video frames. If we don't do this, then the audio can
+    // be out of sync with the video.
+    // This is because the MediaSource for audio might be different to the MediaSource 
+    // for video & we're not guaranteed that the audio source duration will match
+    // video so we enforce this by fetching the video frames as well, and matching
+    // them up by padding or trimming audio frames in 'finalise_frame_map'
+    for (auto &c : source_actors_) {
+
+        if (!source_video_frames_[c.uuid()]) {
+            (*count)++;
+            get_media_frame_pointers(media::MT_IMAGE, c);
+        } 
+        
+        if (media_type == media::MT_AUDIO && !source_audio_frames_[c.uuid()]) {
+            (*count)++;
+            get_media_frame_pointers(media_type, c);
+        }
+
+    }
     if (!(*count)) {
-        finalise_frame_map(rp);
+        finalise_frame_map(rp, media_type);
     }
 }
 
 void StringOutActor::finalise_frame_map(
-    caf::typed_response_promise<media::FrameTimeMapPtr> rp) {
+    caf::typed_response_promise<media::FrameTimeMapPtr> rp, const media::MediaType media_types) {
 
     // here we simply string together the FrameTimeMap from each of the
     // sources in the order they were given to us.
+
+    if (media_types == media::MT_AUDIO) {
+
+        // here we trim or pad the audio frames to exactly mathc the duration
+        // of the video frames. This is because the audio and video sources might be different
+        // and so the duration of the audio might not match the duration of the video.
+        for (auto &c : source_actors_) {
+
+            const auto &uuid = c.uuid();
+            if (!source_video_frames_[uuid]) {
+                continue;
+            }
+
+            if (!source_video_frames_[uuid] || source_video_frames_[uuid]->empty())
+                continue;
+            // video duration:
+            timebase::flicks vid_dur = source_video_frames_[uuid]->rbegin()->first
+                + source_video_frames_[uuid]->rbegin()->second->rate() - source_video_frames_[uuid]->begin()->first;
+
+            media::FrameTimeMap &audio_frames = const_cast<media::FrameTimeMap &>(*(source_audio_frames_[uuid].get()));
+
+            timebase::flicks aud_dur(0);
+            while (!audio_frames.empty()) {
+                aud_dur = audio_frames.rbegin()->first
+                    + audio_frames.rbegin()->second->rate() - audio_frames.begin()->first;
+                if (aud_dur > vid_dur) {
+                    auto p = audio_frames.end();
+                    p--;
+                    audio_frames.erase(p);
+                } else {
+                    break;
+                }
+            }
+
+            if (aud_dur < vid_dur) {
+                // pad the audio frames with blank frames to match the video duration
+                auto blank_frame = media::make_blank_frame(
+                    utility::FrameRate(vid_dur-aud_dur), media_types);
+                audio_frames[aud_dur] = blank_frame;
+            }
+        }
+    }
+
 
     auto result = new media::FrameTimeMap;
     timebase::flicks d(0);
     for (auto &c : source_actors_) {
 
-        if (!source_frames_[c.uuid()])
+        if (media_types == media::MT_AUDIO && !source_audio_frames_[c.uuid()])
             continue;
-        const media::FrameTimeMap &map = *(source_frames_[c.uuid()]);
+        if (media_types == media::MT_IMAGE && !source_video_frames_[c.uuid()])
+            continue;
+        const media::FrameTimeMap &map = *(media_types == media::MT_AUDIO ? source_audio_frames_[c.uuid()] : source_video_frames_[c.uuid()]);
         auto p                         = map.begin();
         while (p != map.end()) {
             (*result)[d]  = p->second;

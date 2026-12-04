@@ -15,6 +15,7 @@ Rectangle {
     property var min_: float_scrub_min ? float_scrub_min : 0.0
     property var max_: float_scrub_max ? float_scrub_max : 1.0
     property var step_: float_scrub_step ? float_scrub_step : 1.0
+    property var displayText: "" + value_.toFixed(2)
 
     function setValue(v) {
         value = v
@@ -50,13 +51,16 @@ Rectangle {
             XsTextInput {
 
                 id: valueInput
-                text: value_.toFixed(2) // 'value' property provided via the xStudio attributes model
                 selectByMouse: true
                 horizontalAlignment: Qt.AlignHCenter
                 verticalAlignment: Qt.AlignVCenter
                 anchors.fill: parent
                 onEditingFinished: {
                     setValue(parseFloat(text))
+                }
+                property var tfollower: control.displayText
+                onTfollowerChanged: {
+                    text = tfollower
                 }
             }
         }

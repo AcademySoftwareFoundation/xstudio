@@ -2,11 +2,11 @@
 import QtQuick
 
 import xStudio 1.0
-
 import xstudio.qml.viewport 1.0
 import xstudio.qml.helpers 1.0
-import "../functions"
+import QuickFuture 1.0
 
+import "../functions"
 
 XsHotkeyArea {
 
@@ -45,6 +45,8 @@ XsHotkeyArea {
     property alias set_media_fps_hotkey: open_in_quickview_hotkey
     property alias set_media_aspect_hotkey: set_media_aspect_hotkey
 
+   property alias clear_cache_all_hotkey: clear_cache_all_hotkey
+   property alias clear_cache_hotkey: clear_cache_hotkey
 
     XsHotkey {
         name: "Fookey"
@@ -293,6 +295,24 @@ XsHotkeyArea {
         context: hotkey_area.context
         componentName: "Media List"
         onActivated: media_list_functions.deleteOffline()
+    }
+
+    XsHotkey {
+        id: clear_cache_all_hotkey
+        name: "Clear Cache All"
+        description: "Clear media cache."
+        context: hotkey_area.context
+        onActivated: studio.clearImageCache()
+        componentName: "Media List"
+    }
+
+    XsHotkey {
+        id: clear_cache_hotkey
+        name: "Clear Cache"
+        description: "Clear cache of selected media."
+        context: hotkey_area.context
+        onActivated: Future.promise(theSessionData.clearCacheFuture(mediaSelectionModel.selectedIndexes)).then(function(result){})
+        componentName: "Media List"
     }
 
     XsHotkey {

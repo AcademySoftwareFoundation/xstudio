@@ -52,27 +52,30 @@ XsListView {
         visible: false
         menu_model_name: "media_flag_menu_"+flagMenu
         property var panelContext: helpers.contextPanel(flagMenu)
-        property var mediaIndex: null
+        property var mediaIndexes: null
 
         XsFlagMenuInserter {
             text: ""
             menuPath: ""
             panelContext: flagMenu.panelContext
             menuModelName: flagMenu.menu_model_name
-            onFlagSet: (flag, flag_text) => {
-                theSessionData.set(flagMenu.mediaIndex, flag, "flagColourRole")
 
-                if (flag_text)
-                    theSessionData.set(flagMenu.mediaIndex, flag_text, "flagTextRole")
+            onFlagSet: (flag, flag_text) => {
+                flagMenu.mediaIndexes.forEach(function (item, index) {
+                    theSessionData.set(item, flag, "flagColourRole")
+
+                    if (flag_text)
+                        theSessionData.set(item, flag_text, "flagTextRole")
+                })
             }
         }
     }
 
-    function showFlagMenu(mx, my, source, mediaIndex) {
+    function showFlagMenu(mx, my, source, mediaIndexes=[]) {
         let sp = mapFromItem(source, mx, my)
         flagMenu.x = sp.x
         flagMenu.y = sp.y
-        flagMenu.mediaIndex = mediaIndex
+        flagMenu.mediaIndexes = mediaIndexes
         flagMenu.visible = true
     }
 
@@ -172,7 +175,7 @@ XsListView {
 
             scrollUp.cancel()
             scrollDown.cancel()
-        }            
+        }
 
         onDropped: (mousePosition, source, data) => {
 

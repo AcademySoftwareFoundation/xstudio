@@ -248,7 +248,31 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
         },
 
         [=](retire_readers_atom, const media::AVFrameID &mptr) -> bool {
-            return prune_reader(reader_key(mptr.uri(), mptr.media_source_addr()));
+            return prune_reader(reader_key(mptr));
+        },
+
+        [=](get_audio_atom,
+            const AVFrameIDs &mptrs,
+            const utility::Uuid &playhead_uuid) -> result<std::vector<AudioBufPtr>> {
+
+            // requesting a set of audio buffer
+
+            auto ar = utility::AutoResponder<std::vector<AudioBufPtr>> (mptrs.size(), this);
+            ar.result().resize(mptrs.size());
+            for (size_t i = 0; i < mptrs.size(); ++i) {
+
+                mail(get_audio_atom_v, *(mptrs)[i], false, playhead_uuid).request(caf::actor_cast<caf::actor>(this), infinite).then(
+                    [=](const AudioBufPtr & buf) mutable {
+                        ar.result()[i] = buf;
+                        ar.decrement();
+                    },
+                    [=](caf::error &err) mutable {
+                        ar.decrement(err);
+                    });
+
+            }
+            return ar.response_promise();
+
         },
 
         [=](get_audio_atom,
@@ -274,7 +298,7 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
                         } else {
                             // check for existing reader.
                             auto reader = check_cached_reader(
-                                reader_key(mptr.uri(), mptr.media_source_addr()));
+                                reader_key(mptr));
 
                             if (reader) {
                                 // was using await, not sure why, but I've changed it to then
@@ -287,8 +311,7 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
                                         [=](caf::actor &new_reader) mutable {
                                             new_reader = add_reader(
                                                 new_reader,
-                                                reader_key(
-                                                    mptr.uri(), mptr.media_source_addr()));
+                                                reader_key(mptr));
 
                                             do_read(new_reader);
                                         },
@@ -319,7 +342,7 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
                         } else {
                             // check for existing reader.
                             auto reader = check_cached_reader(
-                                reader_key(mptr.uri(), mptr.media_source_addr()));
+                                reader_key(mptr));
 
                             if (reader) {
                                 // was using await, not sure why, but I've changed it to then
@@ -349,8 +372,7 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
                                         [=](caf::actor &new_reader) mutable {
                                             new_reader = add_reader(
                                                 new_reader,
-                                                reader_key(
-                                                    mptr.uri(), mptr.media_source_addr()));
+                                                reader_key(mptr));
 
                                             // was using await, not sure why, but I've changed
                                             // it to then
@@ -430,7 +452,7 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
                                 .send(playhead);
                         } else {
                             auto reader = check_cached_reader(
-                                reader_key(mptr.uri(), mptr.media_source_addr()));
+                                reader_key(mptr));
                             if (reader) {
                                 mail(get_image_atom_v, mptr, playhead_uuid)
                                     .request(*reader, infinite)
@@ -451,7 +473,7 @@ GlobalMediaReaderActor::GlobalMediaReaderActor(
                                 // on pool_ when the same image is requested multiple times
                                 auto request_details =
                                     std::make_shared<ImmediateFrameRequest>();
-                                auto rkey = reader_key(mptr.uri(), mptr.media_source_addr());
+                                auto rkey = reader_key(mptr);
                                 request_details->mptr              = mptr;
                                 request_details->playhead          = playhead;
                                 request_details->playhead_uuid     = playhead_uuid;
@@ -698,9 +720,9 @@ caf::actor GlobalMediaReaderActor::add_reader(
     return reader;
 }
 
-caf::actor GlobalMediaReaderActor::get_reader(
-    const caf::uri &_uri, const caf::actor_addr &_key, const std::string &hint) {
-    auto key           = reader_key(_uri, _key);
+caf::actor GlobalMediaReaderActor::get_reader(const media::AVFrameID &mptr)
+{
+    auto key           = reader_key(mptr);
     auto cached_reader = check_cached_reader(key);
 
     if (cached_reader)
@@ -710,7 +732,7 @@ caf::actor GlobalMediaReaderActor::get_reader(
 }
 
 std::string
-GlobalMediaReaderActor::reader_key(const caf::uri &_uri, const caf::actor_addr &_key) const {
+GlobalMediaReaderActor::reader_key(const media::AVFrameID &mptr) const {
 
     // if _uri is for a 'blank' frame, we don't want to use the media source
     // actor address as a key to cache the reader. The reason is that we might
@@ -718,13 +740,16 @@ GlobalMediaReaderActor::reader_key(const caf::uri &_uri, const caf::actor_addr &
     // later we get non-blank frames from it. In other words, if uri is for
     // a blank frame, the uri for the given _key may change later.
     static const auto blank_uri = *caf::make_uri("xstudio://blank/?colour=gray");
-    if (_uri == blank_uri)
-        return to_string(_uri);
+    if (mptr.uri() == blank_uri)
+        return to_string(blank_uri);
 
-    if (_key) {
-        return to_string(_key);
+    // FPS can be overridden on audio sources when they are in the timeline. 
+    // This changes the size of the audio frames and we need a unique reader
+    // to do this
+    if (mptr.media_source_addr()) {
+        return to_string(mptr.media_source_addr()) + std::to_string(mptr.rate().to_fps());
     }
-    return to_string(_uri);
+    return to_string(mptr.uri()) + std::to_string(mptr.rate().to_fps());
 }
 
 
@@ -813,7 +838,7 @@ bool GlobalMediaReaderActor::do_precache() {
         is_background_cache = true;
     }
 
-    const std::shared_ptr<const media::AVFrameID> mptr = fr->requested_frame_;
+    const AVFrameIDPtr mptr = fr->requested_frame_;
 
     const time_point &predicted_time   = fr->required_by_;
     const utility::Uuid &playhead_uuid = fr->requesting_playhead_uuid_;
@@ -853,7 +878,7 @@ bool GlobalMediaReaderActor::do_precache() {
                 } else {
                     try {
                         auto reader =
-                            get_reader(mptr->uri(), mptr->media_source_addr(), mptr->reader());
+                            get_reader(*mptr);
                         if (not reader) {
                             // we need a new reader
                             mail(get_reader_atom_v, mptr->uri(), mptr->reader())
@@ -861,7 +886,7 @@ bool GlobalMediaReaderActor::do_precache() {
                                 .then(
                                     [=](caf::actor new_reader) mutable {
                                         auto key =
-                                            reader_key(mptr->uri(), mptr->media_source_addr());
+                                            reader_key(*mptr);
                                         new_reader = add_reader(new_reader, key);
                                         if (cache_actor == image_cache_) {
                                             read_and_cache_image(
@@ -936,7 +961,7 @@ void GlobalMediaReaderActor::read_and_cache_image(
     const utility::time_point cache_out_of_date_threshold,
     const bool is_background_cache) {
 
-    const std::shared_ptr<const media::AVFrameID> mptr = fr.requested_frame_;
+    const AVFrameIDPtr mptr = fr.requested_frame_;
     const time_point predicted_time                    = fr.required_by_;
     const utility::Uuid playhead_uuid                  = fr.requesting_playhead_uuid_;
 
@@ -1014,7 +1039,7 @@ void GlobalMediaReaderActor::read_and_cache_audio(
     const utility::time_point cache_out_of_date_threshold,
     const bool is_background_cache) {
 
-    const std::shared_ptr<const media::AVFrameID> mptr = fr.requested_frame_;
+    const AVFrameIDPtr mptr = fr.requested_frame_;
     const time_point predicted_time                    = fr.required_by_;
     const utility::Uuid playhead_uuid                  = fr.requesting_playhead_uuid_;
 

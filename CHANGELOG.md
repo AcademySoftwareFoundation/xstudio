@@ -41,6 +41,7 @@ Covers changes after commit `eb3d235e`.
 
 ### Fixed
 
+- Timeline: dropping a clip into a gap just ahead of the next clip with a leftward overwrite move no longer deletes the clips between the drop and the clip's old position.
 - Python: typo in `subset.py` prevented `parent_playlist()` from working.
 - Python: event group callback routing in the Python actor.
 - Blender multilayer EXR decoding.

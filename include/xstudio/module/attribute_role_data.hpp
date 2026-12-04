@@ -231,6 +231,8 @@ class AttributeData {
             rt = set(data.get<int64_t>());
         } else if (data.is_number_float()) {
             rt = set(data.get<float>());
+        } else if (data_.type() == typeid(std::vector<std::string>) && data.is_array() && !data.size()) {
+            rt    = set(std::vector<std::string>());
         } else if (data_.type() == typeid(nlohmann::json) && get<nlohmann::json>() != data) {
             data_ = data;
             rt    = true;

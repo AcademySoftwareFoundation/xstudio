@@ -42,8 +42,8 @@ class ClipActor : public caf::event_based_actor {
     caf::actor_addr media_;
     caf::disposable monitor_;
 
-    std::map<int, std::shared_ptr<const media::AVFrameID>> audio_ptr_cache_;
-    std::map<int, std::shared_ptr<const media::AVFrameID>> image_ptr_cache_;
+    std::map<int, media::AVFrameIDPtr> audio_ptr_cache_;
+    std::map<int, media::AVFrameIDPtr> image_ptr_cache_;
 
 };
 } // namespace xstudio::timeline

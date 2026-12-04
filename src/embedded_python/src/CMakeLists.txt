@@ -9,7 +9,7 @@ find_package(Imath)
 find_package(Python REQUIRED COMPONENTS Interpreter Development)
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBB2 REQUIRED IMPORTED_TARGET libb2)
+#pkg_check_modules(LIBB2 REQUIRED IMPORTED_TARGET libb2)
 
 set(SOURCES
 	embedded_python.cpp
@@ -35,7 +35,7 @@ target_link_libraries(${PROJECT_NAME}
 		xstudio::global_store
 		xstudio::media
 		Python::Python
-		PkgConfig::LIBB2
+		#kgConfig::LIBB2
 )
 
 

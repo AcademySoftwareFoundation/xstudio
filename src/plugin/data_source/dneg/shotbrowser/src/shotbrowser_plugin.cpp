@@ -506,7 +506,7 @@ caf::message_handler ShotBrowser::message_handler_extensions() {
              return rp;
          },
 
-         [=](data_source::use_data_atom, const caf::actor &media, const FrameRate &media_rate)
+         [=](media_hook::gather_media_sources_atom, const caf::actor &media, const FrameRate &media_rate)
              -> result<UuidActorVector> { return UuidActorVector(); },
 
          // no drop support..
@@ -578,10 +578,38 @@ caf::message_handler ShotBrowser::message_handler_extensions() {
                  .delegate(shotgun_);
          },
 
+         [=](shotgun_entity_filter_atom atom,
+             const std::string &entity,
+             const JsonStore &filter,
+             const std::vector<std::string> &fields,
+             const std::vector<std::string> &sort) {
+             return mail(
+                        atom,
+                        entity,
+                        filter,
+                        extend_fields(entity, fields),
+                        sort)
+                 .delegate(shotgun_);
+         },
+
          [=](shotgun_schema_entity_fields_atom atom,
              const std::string &entity,
              const std::string &field,
              const int id) { return mail(atom, entity, field, id).delegate(shotgun_); },
+
+         [=](shotgun_entity_search_atom atom,
+             const std::string &entity,
+             const JsonStore &conditions,
+             const std::vector<std::string> &fields,
+             const std::vector<std::string> &sort) {
+             return mail(
+                        atom,
+                        entity,
+                        conditions,
+                        extend_fields(entity, fields),
+                        sort)
+                 .delegate(shotgun_);
+         },
 
          [=](shotgun_entity_search_atom atom,
              const std::string &entity,
@@ -601,12 +629,20 @@ caf::message_handler ShotBrowser::message_handler_extensions() {
                  .delegate(shotgun_);
          },
 
+         // not used..
          [=](shotgun_text_search_atom atom,
              const std::string &text,
              const JsonStore &conditions,
              const int page,
              const int page_size) {
              return mail(atom, text, conditions, page, page_size).delegate(shotgun_);
+         },
+
+         // not used..
+         [=](shotgun_text_search_atom atom,
+             const std::string &text,
+             const JsonStore &conditions) {
+             return mail(atom, text, conditions).delegate(shotgun_);
          },
 
          // can't reply via qt mixin.. this is a work around..
@@ -1308,9 +1344,7 @@ void ShotBrowser::refresh_playlist_versions(
                             "Versions",
                             JsonStore(query),
                             VersionFields,
-                            std::vector<std::string>(),
-                            1,
-                            4999)
+                            std::vector<std::string>())
                             .request(caf::actor_cast<caf::actor>(this), infinite)
                             .then(
                                 [=](const JsonStore &result2) mutable {
@@ -1662,9 +1696,7 @@ void ShotBrowser::load_playlist(
                     "PlaylistVersionConnection",
                     JsonStore(order_filter),
                     std::vector<std::string>({"sg_sort_order", "version"}),
-                    std::vector<std::string>({"sg_sort_order"}),
-                    1,
-                    4999)
+                    std::vector<std::string>({"sg_sort_order"}))
                     .request(caf::actor_cast<caf::actor>(this), infinite)
                     .then(
                         [=](const JsonStore &order) mutable {
@@ -1690,9 +1722,7 @@ void ShotBrowser::load_playlist(
                                 "Versions",
                                 JsonStore(query),
                                 VersionFields,
-                                std::vector<std::string>(),
-                                1,
-                                4999)
+                                std::vector<std::string>())
                                 .request(caf::actor_cast<caf::actor>(this), infinite)
                                 .then(
                                     [=](JsonStore &js) mutable {
@@ -2175,9 +2205,7 @@ void ShotBrowser::reorder_playlist(
         "PlaylistVersionConnection",
         JsonStore(order_filter),
         std::vector<std::string>({"sg_sort_order", "version"}),
-        std::vector<std::string>({"sg_sort_order"}),
-        1,
-        4999)
+        std::vector<std::string>({"sg_sort_order"}))
         .request(caf::actor_cast<caf::actor>(this), infinite)
         .then(
             [=](const JsonStore &order) mutable {

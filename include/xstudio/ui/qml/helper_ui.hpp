@@ -767,6 +767,7 @@ class HELPER_QML_EXPORT Helpers : public QObject {
     Q_INVOKABLE [[nodiscard]] QVariant QVariantFromUuidString(const QString &uuid) const {
         return QVariant::fromValue(QUuidFromUuid(utility::Uuid(StdFromQString(uuid))));
     }
+    Q_INVOKABLE [[nodiscard]] bool fileExists(const QUrl &url) const;
 
     Q_INVOKABLE [[nodiscard]] QUuid nullQUuid() const { return {}; }
 

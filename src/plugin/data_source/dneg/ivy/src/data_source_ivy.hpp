@@ -2,6 +2,8 @@
 #pragma once
 
 #include <caf/all.hpp>
+#include <chrono>
+#include <functional>
 
 #ifndef CPPHTTPLIB_OPENSSL_SUPPORT
 #define CPPHTTPLIB_OPENSSL_SUPPORT
@@ -37,6 +39,9 @@ class IvyDataSource : public DataSource, public module::Module {
     std::string content_type() const { return "application/graphql"; }
     httplib::Headers get_headers() const;
 
+    void set_app_id(const std::string &value) { app_id_ = value; }
+    void set_app_key(const std::string &value) { app_key_ = value; }
+
   private:
     std::string host_;
     std::string user_;
@@ -45,6 +50,8 @@ class IvyDataSource : public DataSource, public module::Module {
     std::string app_version_;
     std::string app_name_;
     std::string billing_code_;
+    std::string app_id_;
+    std::string app_key_;
 };
 
 template <typename T> class IvyDataSourceActor : public caf::event_based_actor {
@@ -112,7 +119,14 @@ template <typename T> class IvyDataSourceActor : public caf::event_based_actor {
 
     void update_preferences(const utility::JsonStore &js);
 
-    void read_otio_sidecar(const std::string &otio_path, const caf::actor &media_actor);
+    // POST query to http_, retrying on transport errors with exponential backoff.
+    void http_post_retry(
+        const std::string &query,
+        std::function<void(const httplib::Response &)> on_success,
+        std::function<void(caf::error &)> on_error,
+        int retries                        = 3,
+        std::chrono::milliseconds delay    = std::chrono::milliseconds(500),
+        std::chrono::milliseconds wait_for = std::chrono::milliseconds(0));
 
     T data_source_;
     caf::actor http_;
@@ -120,5 +134,6 @@ template <typename T> class IvyDataSourceActor : public caf::event_based_actor {
     bool enable_audio_autoload_{true};
     bool use_stalk_name_for_audio_sources_{false};
     std::string default_audio_source_ = {"ax"};
+    std::vector<std::string> preferred_video_source_ = {"movie_dneg", "dneg_movie", "review_proxy_1", "main_proxy0"};
     utility::Uuid uuid_               = {utility::Uuid::generate()};
 };

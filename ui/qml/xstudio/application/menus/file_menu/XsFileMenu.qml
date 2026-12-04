@@ -137,7 +137,7 @@ Item {
         model: file_functions.recentFiles
         Item {
             XsMenuModelItem {
-                text: file_functions.recentFiles[index].replace(/^file:\/\//, "")
+                text: helpers.pathFromURL(helpers.QUrlFromQString(file_functions.recentFiles[index]))
                 menuPath: "File|Recent"
                 menuItemPosition: index
                 menuModelName: "main menu bar"

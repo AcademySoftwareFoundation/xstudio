@@ -1,0 +1,21 @@
+{
+	"type": "Schema",
+	"name": "Shot",
+	"entity": "Shot",
+	"properties": [
+		{
+			"type": "Property",
+			"name": "Id",
+			"attribute": "id",
+			"datatype": "Number",
+			"path": ""
+		},
+		{
+			"type": "Property",
+			"name": "Name",
+			"attribute": "code",
+			"datatype": "Text",
+			"path": "attribute"
+		}
+	]
+}

@@ -9,12 +9,14 @@ typedef std::shared_ptr<FFMpegStreamInterface> StreamPtr;
 
 class FFMpegDecoder {
   public:
+
     FFMpegDecoder(
         std::string path,
         const int soundcard_sample_rate,
         const utility::FrameRate default_rate,
-        std::string stream_id              = "",
-        const utility::JsonStore &prefs = utility::JsonStore());
+        std::string stream_id = "",
+        const utility::JsonStore &prefs = utility::JsonStore(),
+        const bool force_default_rate =false);
 
     ~FFMpegDecoder();
 
@@ -41,6 +43,9 @@ class FFMpegDecoder {
 
     const std::map<unsigned int, StreamPtr> &streams() const { return streams_; };
     StreamPtr stream(unsigned int index) { return streams_[index]; }
+
+    int get_best_video_stream(const int related_stream=-1);
+    int get_best_audio_stream(const int related_stream=-1);
 
   protected:
     void open_handles();
@@ -105,5 +110,6 @@ class FFMpegDecoder {
     const std::string stream_id_;
     const utility::FrameRate default_rate_;
     const utility::JsonStore prefs_;
+    const bool force_default_rate_;
 };
 } // namespace xstudio::media_reader::ffmpeg

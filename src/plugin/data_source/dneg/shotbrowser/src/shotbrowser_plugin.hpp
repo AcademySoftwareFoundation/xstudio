@@ -241,9 +241,7 @@ class ShotBrowser : public plugin::StandardPlugin {
     void get_data_asset(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id);
 
     void get_data_tree(
         caf::typed_response_promise<utility::JsonStore> rp,
@@ -263,52 +261,38 @@ class ShotBrowser : public plugin::StandardPlugin {
     void get_data_user(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id                = -1,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id                = -1);
 
     void get_data_shot(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id);
 
     void get_data_shot_for_sequence(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id);
 
     void get_data_sequence(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id);
 
     void get_data_episode(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id);
 
     void get_data_playlist(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
-        const int project_id,
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const int project_id);
 
     void get_data_dntag(
         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &type,
         const int project_id,
-        const std::string &code             = "",
-        const int page                      = 1,
-        const utility::JsonStore &prev_data = utility::JsonStore(R"([])"_json));
+        const std::string &code             = "");
 
     void find_ivy_version(
         caf::typed_response_promise<utility::JsonStore> rp,

@@ -555,33 +555,41 @@ macro(add_preference name path target)
 
 endmacro()
 
-macro(add_font name path target)
+macro(add_resource_file name path target subfolder)
 
 	if (APPLE)
 
 		# ensure we have a destination directory
 		add_custom_command(TARGET ${target} POST_BUILD
-        	COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/xSTUDIO.app/Contents/Resources/fonts")
+        	COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/xSTUDIO.app/Contents/Resources/${subfolder}")
 
 		# As part of build we copy directly into bundle resources folder
     	add_custom_command(TARGET ${target} POST_BUILD
                    COMMAND ${CMAKE_COMMAND} -E copy ${path}/${name}
-                                                    "${CMAKE_BINARY_DIR}/xSTUDIO.app/Contents/Resources/fonts/")
+                                                    "${CMAKE_BINARY_DIR}/xSTUDIO.app/Contents/Resources/${subfolder}/")
 
 	else()
 
     	add_custom_command(TARGET ${target} POST_BUILD
                    COMMAND ${CMAKE_COMMAND} -E copy ${path}/${name}
-                                                    ${CMAKE_BINARY_DIR}/bin/fonts/${name})
+                                                    ${CMAKE_BINARY_DIR}/bin/${subfolder}/${name})
 
 	    if(INSTALL_XSTUDIO)
 			install(FILES
 			${path}/${name}
-			DESTINATION share/xstudio/fonts)
+			DESTINATION share/xstudio/${subfolder})
     	endif ()
 
 	endif()
 
+endmacro()
+
+macro(add_font name path target)
+	add_resource_file(${name} ${path} ${target} fonts)
+endmacro()
+
+macro(add_image name path target)
+	add_resource_file(${name} ${path} ${target} images)
 endmacro()
 
 macro(create_test PATH DEPS)

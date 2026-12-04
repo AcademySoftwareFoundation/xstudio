@@ -175,7 +175,7 @@ utility::JsonStore SnapshotMenuModel::toMenuModelItemData(FileSystemItem *item) 
         // append the common menu items for the folder
         if (item != &items_) {
             utility::JsonStore save_snapshot_item;
-            save_snapshot_item["name"]                     = "Save Snapshot ...";
+            save_snapshot_item["name"]                     = "Save New Snapshot ...";
             save_snapshot_item["menu_item_type"]           = "button";
             save_snapshot_item["menu_item_enabled"]        = true;
             save_snapshot_item["snapshot_filesystem_path"] = snapshot_filesystem_path;
@@ -184,7 +184,7 @@ utility::JsonStore SnapshotMenuModel::toMenuModelItemData(FileSystemItem *item) 
             menu_item_data["children"].push_back(save_snapshot_item);
 
             utility::JsonStore save_selected_snapshot_item;
-            save_selected_snapshot_item["name"]              = "Save Selected As Snapshot ...";
+            save_selected_snapshot_item["name"]              = "Save Selected As New Snapshot ...";
             save_selected_snapshot_item["menu_item_type"]    = "button";
             save_selected_snapshot_item["menu_item_enabled"] = true;
             save_selected_snapshot_item["snapshot_filesystem_path"] = snapshot_filesystem_path;

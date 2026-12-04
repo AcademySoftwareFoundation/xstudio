@@ -171,6 +171,12 @@ Item {
     }
 
     XsAttributeValue {
+        id: __playheadAudioURI
+        attributeTitle: "Audio URI"
+        model: playhead_attrs_model
+    }
+
+    XsAttributeValue {
         id: __playheadCompareMode
         attributeTitle: "Compare"
         model: playhead_attrs_model
@@ -291,6 +297,7 @@ Item {
     property var clipUuid: helpers.QVariantFromUuidString(__playheadClipUuid.value)
     property alias imageSourceName: __playheadImageSourceName.value
     property alias playheadImageURI: __playheadImageURI.value
+    property alias playheadAudioURI: __playheadAudioURI.value
     property alias compareMode: __playheadCompareMode.value
     property alias timecode: __playheadTimeCode.value
     property alias timecodeAsFrame: __playheadTimeCodeAsFrame.value

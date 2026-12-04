@@ -2574,7 +2574,7 @@ void SessionActor::gather_media_sources_data_source(
     auto pm = system().registry().template get<caf::actor>(plugin_manager_registry);
 
     if (pm) {
-        mail(data_source::use_data_atom_v, media, media_rate)
+        mail(media_hook::gather_media_sources_atom_v, media, media_rate)
             .request(pm, infinite)
             .then(
                 [=](const UuidActorVector &dsources) mutable {

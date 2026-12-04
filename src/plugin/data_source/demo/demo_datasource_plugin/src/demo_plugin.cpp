@@ -286,7 +286,7 @@ caf::message_handler DemoPlugin::message_handler_extensions() {
         // message handlers for 'data_source::use_data_atom' with specific type
         // signatures. xSTUDIO will send these messages to us when certain events
         // happen so that we have an opportunity to take action
-        [=](data_source::use_data_atom,
+        [=](media_hook::gather_media_sources_atom,
             const caf::actor &media,
             const utility::FrameRate &media_rate) -> result<utility::UuidActorVector> {
             // Here, when a new media item is added to xSTUDIO, we can add new

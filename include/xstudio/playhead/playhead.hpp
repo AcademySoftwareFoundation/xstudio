@@ -187,6 +187,7 @@ class PlayheadBase : public module::Module {
     module::QmlCodeAttribute *source_;
     module::StringAttribute *image_source_name_;
     module::StringAttribute *image_uri_;
+    module::StringAttribute *audio_uri_;
     module::StringChoiceAttribute *image_source_;
     module::StringChoiceAttribute *image_stream_;
     module::StringChoiceAttribute *audio_source_;
