@@ -24,6 +24,8 @@
 
 namespace xstudio::shotgun_client {
 
+const static int MAXIMUM_PAGE_SIZE = 4999;
+
 struct JSONNull {
     JSONNull()  = default;
     ~JSONNull() = default;

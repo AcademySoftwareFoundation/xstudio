@@ -97,9 +97,7 @@ void ShotBrowser::use_action(
                         "Versions",
                         JsonStore(squery),
                         VersionFields,
-                        std::vector<std::string>(),
-                        1,
-                        4999)
+                        std::vector<std::string>())
                         .request(
                             caf::actor_cast<caf::actor>(this),
                             std::chrono::seconds(static_cast<int>(timeout_->value())))

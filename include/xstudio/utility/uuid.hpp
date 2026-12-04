@@ -59,8 +59,12 @@ struct Uuid {
     void generate_in_place() { uuid_ = uuids::uuid_system_generator{}(); }
 
     //! Regenerate uuid
-    void generate_in_place_from_name(const char *name) {
-        uuid_ = uuids::uuid_name_generator{uuids::uuid()}(name);
+    // void generate_in_place_from_name(const char *name) {
+    //     uuid_ = uuids::uuid_name_generator{uuids::uuid()}(name);
+    // }
+
+    void generate_in_place_from_name(const std::string &name) {
+        uuid_ = uuids::uuid_name_generator{uuids::uuid()}(name.c_str());
     }
 
     //! Generate uuid
@@ -70,8 +74,15 @@ struct Uuid {
         return wrapped;
     }
 
+    // //! Generate uuid from name
+    // static utility::Uuid generate_from_name(const char *name) {
+    //     utility::Uuid wrapped;
+    //     wrapped.generate_in_place_from_name(name);
+    //     return wrapped;
+    // }
+
     //! Generate uuid from name
-    static utility::Uuid generate_from_name(const char *name) {
+    static utility::Uuid generate_from_name(const std::string &name) {
         utility::Uuid wrapped;
         wrapped.generate_in_place_from_name(name);
         return wrapped;

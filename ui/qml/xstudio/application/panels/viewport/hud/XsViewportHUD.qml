@@ -85,7 +85,9 @@ Item {
         Repeater {
 
             model: hud_elements_bottom_left
-            XsHudItem {}
+            XsHudItem {
+                horizAlign: Qt.AlignLeft
+            }
 
         }
     }
@@ -127,7 +129,9 @@ Item {
         Repeater {
 
             model: hud_elements_bottom_right
-            XsHudItem {}
+            XsHudItem {
+                horizAlign: Qt.AlignRight
+            }
 
         }
     }
@@ -148,7 +152,9 @@ Item {
         Repeater {
 
             model: hud_elements_top_left
-            XsHudItem {}
+            XsHudItem {
+                horizAlign: Qt.AlignLeft
+            }
         }
     }
 
@@ -189,7 +195,9 @@ Item {
         Repeater {
 
             model: hud_elements_top_right
-            XsHudItem {}
+            XsHudItem {
+                horizAlign: Qt.AlignRight
+            }
         }
     }
 }

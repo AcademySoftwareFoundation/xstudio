@@ -100,7 +100,8 @@ class TrackActor : public caf::event_based_actor {
         const int count,
         const int dst_index,
         const bool add_gap,
-        const bool replace_with_gap = false);
+        const bool replace_with_gap = false,
+        const bool in_place         = false);
 
     void move_items_at_frame(
         caf::typed_response_promise<utility::JsonStore> rp,
@@ -110,6 +111,17 @@ class TrackActor : public caf::event_based_actor {
         const bool insert,
         const bool add_gap,
         const bool replace_with_gap = false);
+
+    void move_erased_items_at_frame(
+        caf::typed_response_promise<utility::JsonStore> rp,
+        const int frame,
+        const int duration,
+        const int dest_frame,
+        const utility::Uuid &src_uuid,
+        const int src_count,
+        const bool add_gap,
+        const bool replace_with_gap,
+        const utility::JsonStore &erase_changes);
 
     void do_partial_duplication(
         caf::typed_response_promise<utility::UuidActor> rp,

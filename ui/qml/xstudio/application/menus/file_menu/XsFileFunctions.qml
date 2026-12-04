@@ -143,9 +143,8 @@ Item {
             dialogHelpers.multiChoiceDialog(
                 saveOverwriteCallback,
                 "Session File Modified",
-                "Session file \"" + sessionPath + "\" has been modified by something else, do you want to overwrite?",
-                ["Cancel", "Overwrite", "Save As..."],
-                ["Cancel", "Overwrite", "Save As..."],
+                "This session file \"" + sessionPath + "\" has been modified by something or someone else! Saving now could erase their work. Click Save As ... to write to an alternate file instead.",
+                ["Cancel", "Save As..."],
                 chaserFunc
                 )
         } else {

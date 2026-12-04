@@ -375,6 +375,7 @@ XsPopupMenu {
     XsMenuModelItem {
         text: "Clear Cache All"
         menuPath: "Media Actions"
+        hotkeyUuid: hotkey_area.clear_cache_all_hotkey.uuid
         menuItemPosition: 10
         menuModelName: btnMenu.menu_model_name
         onActivated: studio.clearImageCache()
@@ -384,6 +385,7 @@ XsPopupMenu {
 
     XsMenuModelItem {
         text: "Clear Cache"
+        hotkeyUuid: hotkey_area.clear_cache_hotkey.uuid
         menuPath: "Media Actions"
         menuItemPosition: 20
         menuModelName: btnMenu.menu_model_name

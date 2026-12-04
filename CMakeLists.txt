@@ -301,6 +301,7 @@ if(INSTALL_XSTUDIO)
   add_subdirectory(share/preference)
   add_subdirectory(share/snippets)
   add_subdirectory(share/fonts)
+  add_subdirectory(share/images)
 
   if(BUILD_DOCS)
     message("BUILDING DOCS")

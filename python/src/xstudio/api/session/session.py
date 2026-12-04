@@ -252,6 +252,27 @@ class Session(Container, NotificationHandler, JsonStoreHandler):
         result = self.connection.request_receive(self.remote, add_playlist_atom(), name, True)[0]
         return Playlist(self.connection, result.actor, result.uuid)
 
+    def preview_media(self, file_path):
+        """
+        Creates or utilizes a hidden 'Preview' playlist to temporarily view an item. 
+
+        Args:
+            file_path (str): The media file path to preview.
+        """
+
+        if self.viewed_container != self.preview_playlist:
+            self.previously_viewed_container = self.viewed_container
+
+        if not self.preview_playlist:
+            self.preview_playlist = self.create_hidden_playlist("File Browser Preview")
+
+        self.preview_playlist.clear()
+        media = self.preview_playlist.add_media(file_path)
+        if not media: return
+
+        self.viewed_container = self.preview_playlist
+        self.preview_playlist.playhead_selection.set_selection([media.uuid])
+        self.preview_playlist.playhead.playing = True
 
     def create_playlist(self, name="New Playlist", before=Uuid(), into=False):
         """Create new playlist.
@@ -536,7 +557,7 @@ class Session(Container, NotificationHandler, JsonStoreHandler):
         frame_rate=None,
         frame_for_frame=False,
         video_codec_opts="-c:v libx264 -pix_fmt yuv420p -preset medium -tune film",
-        audio_codec_opts="-c:a aac -ac 2 -ar 44100",
+        audio_codec_opts="-c:a aac -ac 2 -ar 48000",
         intermediate_bit_depth=8,
         auto_check_output=False,
         ocio_display="sRGB",
@@ -576,7 +597,7 @@ class Session(Container, NotificationHandler, JsonStoreHandler):
                 "-c:v libx264 -pix_fmt yuv420p -preset medium -tune film" for an
                 H264 encoding.
             audio_codec_opts(str): FFMpeg audio codec options. For example use
-                "--c:a aac -ac 2 -ar 44100" for AAC 44.1kHz encoding.
+                "--c:a aac -ac 2 -ar 48000" for AAC 44.1kHz encoding.
             intermediate_bit_depth(int): Bit depth to use for the image buffers
                 that are passed to ffmpeg for the encoding stage. Options are
                 8 or 16. 16 bit is more computationally expensive but is

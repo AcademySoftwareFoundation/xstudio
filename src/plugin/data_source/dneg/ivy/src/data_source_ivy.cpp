@@ -21,6 +21,7 @@
 #include "xstudio/utility/chrono.hpp"
 #include "xstudio/http_client/http_client_actor.hpp"
 #include "xstudio/utility/logging.hpp"
+#include "xstudio/utility/notification_handler.hpp"
 
 using namespace xstudio;
 using namespace xstudio::utility;
@@ -78,6 +79,9 @@ bool server_path_or_local(const caf::uri &uri) {
     return result;
 }
 } // namespace
+
+void read_otio_sidecar(
+    const std::string &otio_path, const caf::actor &media_actor, caf::scoped_actor &sys);
 
 class IvyMediaWorker : public caf::event_based_actor {
   public:
@@ -188,7 +192,6 @@ IvyMediaWorker::IvyMediaWorker(caf::actor_config &cfg, caf::actor ivyactor)
             return rp;
         },
 
-
         [=](playlist::add_media_atom,
             const JsonStore &jsn,
             const FrameRate &media_rate) -> result<UuidActorVector> {
@@ -202,8 +205,9 @@ IvyDataSource::IvyDataSource() : DataSource("Ivy"), module::Module("IvyDataSourc
     /*add_attributes();*/
     app_name_    = XSTUDIO_GLOBAL_NAME;
     app_version_ = XSTUDIO_GLOBAL_VERSION;
-    host_        = get_host_name();
-    user_        = get_login_name();
+
+    host_ = get_host_name();
+    user_ = get_login_name();
 
     auto show = get_env("SHOW");
     if (show)
@@ -229,6 +233,22 @@ template <typename T> void IvyDataSourceActor<T>::update_preferences(const JsonS
             preference_value<bool>(js, "/plugin/data_source/ivy/enable_audio_autoload");
         default_audio_source_ =
             preference_value<std::string>(js, "/plugin/data_source/ivy/default_audio_source");
+
+        data_source_.set_app_id(
+            preference_value<std::string>(js, "/plugin/data_source/ivy/pipequery/app_id"));
+        data_source_.set_app_key(
+            preference_value<std::string>(js, "/plugin/data_source/ivy/pipequery/app_key"));
+
+        auto preferred_vid_source = 
+            preference_value<utility::JsonStore>(js, "/plugin/data_source/ivy/preferred_ivy_video_source");
+
+        if (preferred_vid_source.is_array() && preferred_vid_source.size() && preferred_vid_source[0].is_string()) {
+            preferred_video_source_.clear();
+            for (size_t i = 0; i < preferred_vid_source.size(); ++i) {
+                preferred_video_source_.push_back(preferred_vid_source[i].get<std::string>());
+            }
+        }
+
     } catch (const std::exception &err) {
         spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
     }
@@ -284,7 +304,7 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
                 fmt::format(
                     R"({{
                     files_by_path(show: "{}", paths: ["{}"]){{
-                        id, name, path, timeline_range
+                        id, name, path, timeline_range, ondisk_sites{{short_name}}
                         version{{
                             id, name, show{{id, name}}, scope {{id, name}}, kind{{id, name}}, status
                         }},
@@ -293,46 +313,98 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
                     show,
                     join_as_string(ppaths, "\",\"")));
 
-            mail(
-                http_client::http_post_atom_v,
-                data_source_.url(),
-                data_source_.path(),
-                data_source_.get_headers(),
+            http_post_retry(
                 httpquery,
-                data_source_.content_type())
-                .request(http_, infinite)
-                .then(
-                    [=](const httplib::Response &response) mutable {
-                        try {
-                            auto jsn = nlohmann::json::parse(response.body);
+                [=](const httplib::Response &response) mutable {
+                    try {
+                        auto jsn = nlohmann::json::parse(response.body);
 
-                            // spdlog::warn("ivy_load_version_sources {}", jsn.dump(2));
+                        // spdlog::warn("ivy_load_version_sources {}", jsn.dump(2));
 
-                            if (jsn.count("errors")) {
-                                spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
-                                rp.deliver(make_error(xstudio_error::error, jsn.dump(2)));
-                            } else {
-                                rp.deliver(JsonStore(jsn));
-                            }
-                        } catch (const std::exception &err) {
-                            spdlog::warn(
-                                "{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
-                            rp.deliver(make_error(xstudio_error::error, err.what()));
+                        if (jsn.count("errors")) {
+                            spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
+                            rp.deliver(make_error(xstudio_error::error, jsn.dump(2)));
+                        } else {
+                            rp.deliver(JsonStore(jsn));
                         }
-                    },
-                    [=](const error &err) mutable {
-                        log_caf_error(err);
-                        rp.deliver(err);
-                    });
+                    } catch (const std::exception &err) {
+                        spdlog::warn(
+                            "{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
+                        rp.deliver(make_error(
+                            xstudio_error::error, "PipeQL failure: " + response.body));
+                    }
+                },
+                [=](const error &err) mutable {
+                    log_caf_error(err);
+                    rp.deliver(err);
+                });
 
             return rp;
         },
 
-
-        [=](data_source::use_data_atom,
+        [=](media_hook::gather_media_sources_atom,
             const caf::actor &media,
             const FrameRate &media_rate) -> result<UuidActorVector> {
-            // get media metadata.
+
+            auto rp = make_response_promise<UuidActorVector>();
+            // execute the message handler below to get new media sources to add
+            // to 'media'
+            mail(media_hook::gather_media_sources_atom_v, media, media_rate, true).request(caf::actor_cast<caf::actor>(this), infinite).then(
+                [=](const UuidActorVector new_sources) mutable {
+
+                    // now we want to remove any duplicate media sources that might
+                    // already exist in 'media'. This is because when you add media
+                    // to xSTUDIO from ivybrowser, it first adds the main leaf to
+                    // the new media item, then sends 'gather_media_sources_atom' to
+                    // this class, which gathers ALL leaves leaving us with a duplicate
+                    // leaf. The original (duplicate) leaf messes up our logic for 
+                    // picking the 'best' audio and video media source, and therefore 
+                    // we strip it out of 'media' here.
+
+                    try {
+                        caf::scoped_actor sys(system());
+                        auto current_sources = utility::request_receive<utility::UuidActorVector>(*sys, media, media::get_media_source_atom_v);
+
+                        std::vector<MediaReference> new_media_refs;
+                        for (const auto &new_source: new_sources) {
+                            new_media_refs.push_back(utility::request_receive<utility::MediaReference>(*sys, new_source.actor(), media::media_reference_atom_v));
+                        }
+
+                        UuidVector to_remove;
+                        for (const auto &current: current_sources) {
+
+                            const auto media_ref = utility::request_receive<utility::MediaReference>(*sys, current.actor(), media::media_reference_atom_v);
+
+                            if (std::find(new_media_refs.begin(), new_media_refs.end(), media_ref) != new_media_refs.end()) {
+                                to_remove.push_back(current.uuid());
+                            }
+
+                        }
+
+                        if (to_remove.size()) {
+                            utility::request_receive<bool>(*sys, media, media::remove_media_source_atom_v, to_remove);
+                        }
+                    } catch (std::exception & e) {
+                        spdlog::warn("{} {}", __PRETTY_FUNCTION__, e.what());
+                    }
+
+                    rp.deliver(new_sources);
+
+                },
+                [=](caf::error &err) mutable {
+                    rp.deliver(err);
+                });
+            return rp;
+        },  
+
+        [=](media_hook::gather_media_sources_atom,
+            const caf::actor &media,
+            const FrameRate &media_rate,
+            bool /*unused*/) -> result<UuidActorVector> {
+
+            // backpopulate an existing media item with more media sources.
+            // Called by ourselves from message handler above.
+
             auto rp = make_response_promise<UuidActorVector>();
 
             mail(data_source::use_data_atom_v, media)
@@ -374,7 +446,7 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
             return rp;
         },
 
-        // drop event, return list of media actors.
+        // drop event, returns a list of media actors.
         [=](data_source::use_data_atom,
             const JsonStore &jsn,
             const FrameRate &media_rate,
@@ -391,6 +463,7 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
             const FrameRate &media_rate,
             const bool pointless) -> result<UuidActorVector> {
             // get pipequery data.
+            if (!enable_audio_autoload_) return UuidActorVector();
             auto rp = make_response_promise<UuidActorVector>();
             ivy_load_audio_sources(rp, show, stem_uuid, media_rate, utility::UuidActorVector());
             return rp;
@@ -414,6 +487,20 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
             return rp;
         },
 
+        // This handler is run only from the one directly below. It enables
+        // us to chain two a-sync requests.
+        [=](use_data_atom,
+            const std::string &show,
+            const utility::Uuid &dnuuid,
+            const caf::actor &media_actor,
+            const FrameRate &media_rate,
+            const bool /*dummy*/) -> result<UuidActorVector> {
+            // get pipequery data.
+            auto rp = make_response_promise<UuidActorVector>();
+            ivy_load_version_sources(rp, show, dnuuid, media_actor, media_rate);
+            return rp;
+        },
+
         // create media sources from stalk..
         [=](use_data_atom,
             const std::string &show,
@@ -422,7 +509,15 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
             const FrameRate &media_rate) -> result<UuidActorVector> {
             // get pipequery data.
             auto rp = make_response_promise<UuidActorVector>();
-            ivy_load_version_sources(rp, show, dnuuid, media_actor, media_rate);
+            mail(use_data_atom_v, show, dnuuid, media_actor, media_rate, true).request(
+                caf::actor_cast<caf::actor>(this), infinite).then(
+                    [=](UuidActorVector new_media_sources) mutable {
+                        // this applies ordering of 
+                        rp.delegate(caf::actor_cast<caf::actor>(this), new_media_sources);
+                    },
+                    [=](caf::error &err) mutable {
+                        rp.deliver(err);
+                    });
             return rp;
         },
 
@@ -449,7 +544,6 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
             const caf::uri &uri,
             const FrameRate &media_rate,
             const bool create_playlist) -> result<UuidActorVector> {
-
             if (uri.scheme() != "ivy")
                 return UuidActorVector();
 
@@ -462,9 +556,16 @@ template <typename T> caf::message_handler IvyDataSourceActor<T>::message_handle
                     "Invalid Ivy action {} {}", to_string(uri.authority()), to_string(uri));
             }
             return UuidActorVector();
-        });
+        },
+        [=](const UuidActorVector &new_media_sources) -> result<UuidActorVector> {
+            // this message comes from a worker. It wants us to order 
+            // new_media_sources according to our preferences.
+            auto rp = make_response_promise<UuidActorVector>();
+            order_new_media_sources(rp, new_media_sources);
+            return rp;
+        }
+    );
 }
-
 
 template <typename T>
 IvyDataSourceActor<T>::IvyDataSourceActor(caf::actor_config &cfg, const utility::JsonStore &)
@@ -506,7 +607,7 @@ template <typename T> void IvyDataSourceActor<T>::on_exit() {
 }
 
 httplib::Headers IvyDataSource::get_headers() const {
-    return httplib::Headers(
+    auto headers = httplib::Headers(
         {// {"Host", host_},
          {"Content-Type", "application/graphql"},
          {"X-Client-App-Name", to_lower(app_name_)},
@@ -515,6 +616,14 @@ httplib::Headers IvyDataSource::get_headers() const {
          {"X-Client-Site", site_},
          {"X-Client-User", user_},
          {"X-Client-host", host_}});
+
+    if (not app_id_.empty())
+        headers.insert(std::make_pair("x-app-id", app_id_));
+
+    if (not app_key_.empty())
+        headers.insert(std::make_pair("x-app-key", app_key_));
+
+    return headers;
 }
 
 
@@ -523,6 +632,7 @@ void IvyMediaWorker::add_sources_to_media(
     const JsonStore &jsn,
     const FrameRate &media_rate,
     const std::vector<std::pair<std::string, UuidActor>> &sources) {
+
     // it's a beauty !
     std::vector<std::pair<std::string, std::vector<std::pair<std::string, UuidActor>>>>
         media_list;
@@ -561,21 +671,32 @@ void IvyMediaWorker::add_sources_to_media(
     }
 
     for (const auto &i : media_list) {
-        UuidActorVector media_sources;
-        auto select_uuid = Uuid();
 
+        UuidActorVector media_sources;
         for (const auto &j : i.second) {
             media_sources.push_back(j.second);
-            if ((select_uuid.is_null() and j.first == "movie_dneg") or
-                j.first == "review_proxy0")
-                select_uuid = j.second.uuid();
         }
 
         auto uuid  = utility::Uuid::generate();
-        auto media = spawn<media::MediaActor>(i.first, uuid, media_sources);
+        auto media = spawn<media::MediaActor>(i.first, uuid);
 
-        if (not select_uuid.is_null())
-            anon_mail(media::current_media_source_atom_v, select_uuid).send(media);
+        try {
+            // Here we look for an OTIO sidecar file that might be a leaf of the stalk.
+            // This is FEAT ANIM pipeline only. We get metadata from the otio and
+            // add it to the media actor so it can be used later when exporting
+            // otios from xSTUDIO that are then processed by FEAT pipeline steps
+            // like the 'shot breakout' tool. (PTSUP-342318)
+            const auto &ivy_files = jsn.at("files");
+            caf::scoped_actor sys{system()};
+            for (const auto &i : ivy_files) {
+                if (i.contains("name") && i.at("name") == "otio") {
+
+                    read_otio_sidecar(i.at("path"), media, sys);
+                    break;
+                }
+            }
+        } catch (std::exception &) {
+        }
 
         anon_mail(
             json_store::set_json_atom_v, utility::Uuid(), jsn, IvyMetadataPath + "/version")
@@ -595,6 +716,8 @@ void IvyMediaWorker::add_sources_to_media(
                     .send(caf::actor_cast<caf::actor>(this));
             } catch (...) {
             }
+
+        // this step finds audio sources to add to the media item
         mail(
             use_data_atom_v,
             jsn.at("show").get<std::string>(),
@@ -603,8 +726,23 @@ void IvyMediaWorker::add_sources_to_media(
             true)
             .request(ivy_actor_, infinite)
             .then(
-                [=](const UuidActorVector &uas) {
-                    anon_mail(media::add_media_source_atom_v, uas).send(media);
+                [=](const UuidActorVector &uas) mutable {
+
+                    // add any audio sources to the media_sources we've already
+                    // constructed
+                    media_sources.insert(media_sources.end(), uas.begin(), uas.end());
+
+                    // get the ivy actor to order them to respect our preference
+                    // for best audio and video source
+                    mail(media_sources).request(ivy_actor_, infinite).then(
+                        [=](const UuidActorVector &ordererd_media_sources) mutable {
+                            anon_mail(media::add_media_source_atom_v, ordererd_media_sources).send(media);
+                        },
+                        [=](const error &err) mutable {
+                            log_caf_error(err);
+                            anon_mail(media::add_media_source_atom_v, media_sources).send(media);
+                        });
+
                 },
                 [=](const error &err) mutable {
                     log_caf_error(err);
@@ -655,8 +793,10 @@ void IvyMediaWorker::add_media_source(
                 }
             }
 
-            if (not actor.empty() or not character.empty() or not language.empty() or not camera.empty()) {
-                name = join_as_string({type, actor, character, camera, language, label}, "-", true);
+            if (not actor.empty() or not character.empty() or not language.empty() or
+                not camera.empty()) {
+                name = join_as_string(
+                    {type, actor, character, camera, language, label}, "-", true);
             } else if (not label.empty() and not type.empty()) {
                 name = label + "-" + type;
             } else if (
@@ -1010,40 +1150,34 @@ void IvyDataSourceActor<T>::get_version(
             versions_by_id(show: "{}", ids: ["{}"]){{
                 id, name, show{{name}}, number{{major,minor,micro}}, kind{{id,name}},scope{{id,name}}, status
                 files{{
-                    id,name,path,timeline_range,type,version{{id,name,kind{{id,name}},scope{{id,name}}}}
+                    id,name,path,timeline_range,ondisk_sites{{short_name}},type,version{{id,name,kind{{id,name}},scope{{id,name}}}}
                 }},
             }}
         }})",
             show,
             to_string(stalk_dnuuid)));
 
-    mail(
-        http_client::http_post_atom_v,
-        data_source_.url(),
-        data_source_.path(),
-        data_source_.get_headers(),
+    http_post_retry(
         httpquery,
-        data_source_.content_type())
-        .request(http_, infinite)
-        .then(
-            [=](const httplib::Response &response) mutable {
-                try {
-                    auto jsn = nlohmann::json::parse(response.body);
-                    if (jsn.count("errors")) {
-                        spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
-                        rp.deliver(make_error(xstudio_error::error, "Ivy Query Failed"));
-                    } else {
-                        rp.deliver(jsn);
-                    }
-                } catch (const std::exception &err) {
-                    spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
-                    rp.deliver(make_error(xstudio_error::error, err.what()));
+        [=](const httplib::Response &response) mutable {
+            try {
+                auto jsn = nlohmann::json::parse(response.body);
+                if (jsn.count("errors")) {
+                    spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
+                    rp.deliver(make_error(xstudio_error::error, "Ivy Query Failed"));
+                } else {
+                    rp.deliver(jsn);
                 }
-            },
-            [=](error &err) mutable {
-                log_caf_error(err);
-                rp.deliver(std::move(err));
-            });
+            } catch (const std::exception &err) {
+                spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
+                rp.deliver(
+                    make_error(xstudio_error::error, "PipeQL failure: " + response.body));
+            }
+        },
+        [=](error &err) mutable {
+            log_caf_error(err);
+            rp.deliver(std::move(err));
+        });
 }
 
 template <typename T>
@@ -1053,7 +1187,6 @@ void IvyDataSourceActor<T>::ivy_load_version_sources(
     const utility::Uuid &stalk_dnuuid,
     const caf::actor &media_actor,
     const utility::FrameRate &media_rate) {
-
 
     mail(get_data_atom_v, show, stalk_dnuuid)
         .request(caf::actor_cast<caf::actor>(this), infinite)
@@ -1079,18 +1212,19 @@ void IvyDataSourceActor<T>::ivy_load_version_sources(
 
                 auto files = JsonStore(R"([])"_json);
                 for (const auto &i : ivy_files) {
+
                     // check we want it..
                     if (i.at("type") == "METADATA" or i.at("type") == "THUMBNAIL") {
                         continue;
                     }
 
                     // [XSTUDIO-3509] - FEAT anim include an otio sidecar file with
-                    // some outputs (like playblasts). Here we store that path as 
+                    // some outputs (like playblasts). Here we store that path as
                     // metadata so we can potentially make use if it later.
                     if (i.contains("name") && i.at("name") == "otio" && media_actor) {
-                        
-                        read_otio_sidecar(i.at("path"), media_actor);
-                        
+
+                        caf::scoped_actor sys{system()};
+                        read_otio_sidecar(i.at("path"), media_actor, sys);
                     }
 
                     // need to filter unsupported leafs..
@@ -1143,6 +1277,11 @@ void IvyDataSourceActor<T>::ivy_load_version_sources(
             },
 
             [=](error &err) mutable {
+                // notify media of failure..
+                anon_mail(
+                    notification_atom_v,
+                    utility::Notification::WarnNotification(to_string(err)))
+                    .send(media_actor);
                 log_caf_error(err);
                 rp.deliver(UuidActorVector());
             });
@@ -1165,7 +1304,7 @@ void IvyDataSourceActor<T>::ivy_load_version(
             R"({{
             versions_by_id(show: "{}", ids: [{}]){{
                 id, name, show{{name}}, number{{major,minor,micro}}, kind{{id,name}},scope{{id,name}}, status
-                files{{id,name,path,timeline_range,type,version{{id,name,kind{{id,name}},scope{{id,name}}}}}},
+                files{{id,name,path,timeline_range,ondisk_sites{{short_name}},type,version{{id,name,kind{{id,name}},scope{{id,name}}}}}},
             }}
         }})",
             show,
@@ -1177,68 +1316,61 @@ void IvyDataSourceActor<T>::ivy_load_version(
     }
 
 
-    mail(
-        http_client::http_post_atom_v,
-        data_source_.url(),
-        data_source_.path(),
-        data_source_.get_headers(),
+    http_post_retry(
         httpquery,
-        data_source_.content_type())
-        .request(http_, infinite)
-        .then(
-            [=](const httplib::Response &response) mutable {
-                try {
-                    auto jsn = nlohmann::json::parse(response.body);
+        [=](const httplib::Response &response) mutable {
+            try {
+                auto jsn = nlohmann::json::parse(response.body);
 
-                    if (jsn.count("errors")) {
-                        spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
-                        rp.deliver(UuidActorVector());
-                    } else {
-                        // we got valid results..
-                        auto count =
-                            std::make_shared<int>(jsn.at("data").at("versions_by_id").size());
-                        auto results = std::make_shared<UuidActorVector>();
-
-                        if (not*count)
-                            return rp.deliver(UuidActorVector());
-
-                        for (const auto &i : jsn.at("data").at("versions_by_id")) {
-                            auto payload = JsonStore(i);
-
-                            // spdlog::warn("ivy_load_version {}", payload.dump(2));
-
-                            payload["show"] = show;
-
-                            mail(playlist::add_media_atom_v, payload, media_rate)
-                                .request(pool_, infinite)
-                                .then(
-                                    [=](const UuidActorVector &uav) mutable {
-                                        (*count)--;
-
-                                        for (const auto &ua : uav)
-                                            if (not ua.uuid().is_null())
-                                                results->push_back(ua);
-
-                                        if (not(*count))
-                                            rp.deliver(*results);
-                                    },
-                                    [=](error &err) mutable {
-                                        (*count)--;
-                                        if (not(*count))
-                                            rp.deliver(*results);
-                                        log_caf_error(err);
-                                    });
-                        }
-                    }
-                } catch (const std::exception &err) {
-                    spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
+                if (jsn.count("errors")) {
+                    spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
                     rp.deliver(UuidActorVector());
+                } else {
+                    // we got valid results..
+                    auto count =
+                        std::make_shared<int>(jsn.at("data").at("versions_by_id").size());
+                    auto results = std::make_shared<UuidActorVector>();
+
+                    if (not*count)
+                        return rp.deliver(UuidActorVector());
+
+                    for (const auto &i : jsn.at("data").at("versions_by_id")) {
+                        auto payload = JsonStore(i);
+
+                        // spdlog::warn("ivy_load_version {}", payload.dump(2));
+
+                        payload["show"] = show;
+
+                        mail(playlist::add_media_atom_v, payload, media_rate)
+                            .request(pool_, infinite)
+                            .then(
+                                [=](const UuidActorVector &uav) mutable {
+                                    (*count)--;
+
+                                    for (const auto &ua : uav)
+                                        if (not ua.uuid().is_null())
+                                            results->push_back(ua);
+
+                                    if (not(*count))
+                                        rp.deliver(*results);
+                                },
+                                [=](error &err) mutable {
+                                    (*count)--;
+                                    if (not(*count))
+                                        rp.deliver(*results);
+                                    log_caf_error(err);
+                                });
+                    }
                 }
-            },
-            [=](error &err) mutable {
-                log_caf_error(err);
+            } catch (const std::exception &err) {
+                spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
                 rp.deliver(UuidActorVector());
-            });
+            }
+        },
+        [=](error &err) mutable {
+            log_caf_error(err);
+            rp.deliver(UuidActorVector());
+        });
 }
 
 template <typename T>
@@ -1254,7 +1386,7 @@ void IvyDataSourceActor<T>::ivy_load_file(
         fmt::format(
             R"({{
             files_by_id(show: "{}", ids: [{}]){{
-                id, name, path,timeline_range, type, version{{id,name,kind{{id,name}},scope{{id,name}}}}
+                id, name, path,timeline_range,ondisk_sites{{short_name}}, type, version{{id,name,kind{{id,name}},scope{{id,name}}}}
             }}
         }})",
             show,
@@ -1265,85 +1397,77 @@ void IvyDataSourceActor<T>::ivy_load_file(
         return rp.deliver(make_error(xstudio_error::error, "Invalid show" + show));
     }
 
-    mail(
-        http_client::http_post_atom_v,
-        data_source_.url(),
-        data_source_.path(),
-        data_source_.get_headers(),
+    http_post_retry(
         httpquery,
-        data_source_.content_type())
-        .request(http_, infinite)
-        .then(
-            [=](const httplib::Response &response) mutable {
-                try {
-                    auto jsn = nlohmann::json::parse(response.body);
-                    // spdlog::warn("ivy_load_file {}", jsn.dump(2));
-                    // check result and distribuite to loader..
-                    if (jsn.count("errors")) {
-                        spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
-                        rp.deliver(UuidActorVector());
-                    } else {
-                        auto count =
-                            std::make_shared<int>(jsn.at("data").at("files_by_id").size());
-                        auto results = std::make_shared<UuidActorVector>();
-
-                        if (not*count)
-                            return rp.deliver(UuidActorVector());
-
-                        for (const auto &i : jsn.at("data").at("files_by_id")) {
-                            auto payload    = JsonStore(i);
-                            payload["show"] = show;
-
-                            // process media files.
-                            mail(media::add_media_source_atom_v, payload, media_rate)
-                                .request(pool_, infinite)
-                                .then(
-                                    [=](const UuidActor &ua) mutable {
-                                        // may have a new media item to add to playlist..
-                                        (*count)--;
-                                        if (not ua.uuid().is_null()) {
-                                            auto uuid  = utility::Uuid::generate();
-
-                                            auto media = spawn<media::MediaActor>(
-                                                i.at("version").at("name"),
-                                                uuid,
-                                                utility::UuidActorVector({ua}));
-                                            try {
-                                                // add shotgun ?
-                                                anon_mail(
-                                                    data_source::use_data_atom_v,
-                                                    media,
-                                                    std::string(show),
-                                                    utility::Uuid(i.at("version").at("id")),
-                                                    true)
-                                                    .send(pool_);
-                                            } catch (...) {
-                                            }
-
-                                            results->push_back(UuidActor(uuid, media));
-                                        }
-                                        if (not(*count)) {
-                                            rp.deliver(*results);
-                                        }
-                                    },
-                                    [=](error &err) mutable {
-                                        (*count)--;
-                                        if (not(*count)) {
-                                            rp.deliver(*results);
-                                        }
-                                        log_caf_error(err);
-                                    });
-                        }
-                    }
-                } catch (const std::exception &err) {
-                    spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
+        [=](const httplib::Response &response) mutable {
+            try {
+                auto jsn = nlohmann::json::parse(response.body);
+                // spdlog::warn("ivy_load_file {}", jsn.dump(2));
+                // check result and distribuite to loader..
+                if (jsn.count("errors")) {
+                    spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
                     rp.deliver(UuidActorVector());
+                } else {
+                    auto count = std::make_shared<int>(jsn.at("data").at("files_by_id").size());
+                    auto results = std::make_shared<UuidActorVector>();
+
+                    if (not*count)
+                        return rp.deliver(UuidActorVector());
+
+                    for (const auto &i : jsn.at("data").at("files_by_id")) {
+                        auto payload    = JsonStore(i);
+                        payload["show"] = show;
+
+                        // process media files.
+                        mail(media::add_media_source_atom_v, payload, media_rate)
+                            .request(pool_, infinite)
+                            .then(
+                                [=](const UuidActor &ua) mutable {
+                                    // may have a new media item to add to playlist..
+                                    (*count)--;
+                                    if (not ua.uuid().is_null()) {
+                                        auto uuid = utility::Uuid::generate();
+
+                                        auto media = spawn<media::MediaActor>(
+                                            i.at("version").at("name"),
+                                            uuid,
+                                            utility::UuidActorVector({ua}));
+                                        try {
+                                            // add shotgun ?
+                                            anon_mail(
+                                                data_source::use_data_atom_v,
+                                                media,
+                                                std::string(show),
+                                                utility::Uuid(i.at("version").at("id")),
+                                                true)
+                                                .send(pool_);
+                                        } catch (...) {
+                                        }
+
+                                        results->push_back(UuidActor(uuid, media));
+                                    }
+                                    if (not(*count)) {
+                                        rp.deliver(*results);
+                                    }
+                                },
+                                [=](error &err) mutable {
+                                    (*count)--;
+                                    if (not(*count)) {
+                                        rp.deliver(*results);
+                                    }
+                                    log_caf_error(err);
+                                });
+                    }
                 }
-            },
-            [=](error &err) mutable {
-                log_caf_error(err);
+            } catch (const std::exception &err) {
+                spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
                 rp.deliver(UuidActorVector());
-            });
+            }
+        },
+        [=](error &err) mutable {
+            log_caf_error(err);
+            rp.deliver(UuidActorVector());
+        });
 }
 
 template <typename T>
@@ -1583,31 +1707,70 @@ void IvyDataSourceActor<T>::get_show_stalk_uuid(
 }
 
 template <typename T>
-void IvyDataSourceActor<T>::pipequery(
-    caf::typed_response_promise<utility::JsonStore> rp, const std::string &query) {
+void IvyDataSourceActor<T>::http_post_retry(
+    const std::string &query,
+    std::function<void(const httplib::Response &)> on_success,
+    std::function<void(caf::error &)> on_error,
+    const int retries,
+    const std::chrono::milliseconds delay,
+    const std::chrono::milliseconds wait_for) {
 
-    mail(
+    auto on_failure = [=](caf::error &err) mutable {
+        if (retries > 0) {
+            spdlog::warn(
+                "Ivy http request failed, retrying in {}ms ({} left): {}",
+                delay.count(),
+                retries,
+                to_string(err));
+            // exponential backoff
+            http_post_retry(query, on_success, on_error, retries - 1, delay * 2, delay);
+        } else {
+            on_error(err);
+        }
+    };
+
+    auto request = mail(
         http_client::http_post_atom_v,
         data_source_.url(),
         data_source_.path(),
         data_source_.get_headers(),
         query,
-        data_source_.content_type())
-        .request(http_, infinite)
-        .then(
-            [=](const httplib::Response &response) mutable {
-                try {
-                    auto jsn = nlohmann::json::parse(response.body);
-                    rp.deliver(JsonStore(jsn));
-                } catch (const std::exception &err) {
-                    spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
-                    rp.deliver(make_error(xstudio_error::error, err.what()));
-                }
-            },
-            [=](error &err) mutable {
-                log_caf_error(err);
-                rp.deliver(err);
-            });
+        data_source_.content_type());
+
+    if (wait_for.count() > 0) {
+        std::move(request).delay(wait_for)
+            .request(http_, infinite)
+            .then(
+                [=](const httplib::Response &response) mutable { on_success(response); },
+                on_failure);
+    } else {
+        std::move(request).request(http_, infinite)
+            .then(
+                [=](const httplib::Response &response) mutable { on_success(response); },
+                on_failure);
+    }
+}
+
+template <typename T>
+void IvyDataSourceActor<T>::pipequery(
+    caf::typed_response_promise<utility::JsonStore> rp, const std::string &query) {
+
+    http_post_retry(
+        query,
+        [=](const httplib::Response &response) mutable {
+            try {
+                auto jsn = nlohmann::json::parse(response.body);
+                rp.deliver(JsonStore(jsn));
+            } catch (const std::exception &err) {
+                spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
+                rp.deliver(
+                    make_error(xstudio_error::error, "PipeQL failure: " + response.body));
+            }
+        },
+        [=](error &err) mutable {
+            log_caf_error(err);
+            rp.deliver(err);
+        });
 }
 
 template <typename T>
@@ -1647,7 +1810,8 @@ void IvyDataSourceActor<T>::ivy_load_audio_sources(
       id
       name
       path
-      timeline_range
+      timeline_range,
+      ondisk_sites{{short_name}},
       type
       version{{
         id
@@ -1670,85 +1834,78 @@ void IvyDataSourceActor<T>::ivy_load_audio_sources(
         return rp.deliver(make_error(xstudio_error::error, "Invalid show" + show));
     }
 
-    mail(
-        http_client::http_post_atom_v,
-        data_source_.url(),
-        data_source_.path(),
-        data_source_.get_headers(),
+    http_post_retry(
         httpquery,
-        data_source_.content_type())
-        .request(http_, infinite)
-        .then(
-            [=](const httplib::Response &response) mutable {
-                try {
+        [=](const httplib::Response &response) mutable {
+            try {
 
-                    auto jsn = nlohmann::json::parse(response.body);
+                auto jsn = nlohmann::json::parse(response.body);
 
-                    if (jsn.count("errors")) {
-                        spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
-                        rp.deliver(extend);
-                    } else {
-                        // we got valid results..
-                        // get number of leafs
-                        auto files = JsonStore(R"([])"_json);
-                        // scan audio versions
+                if (jsn.count("errors")) {
+                    spdlog::warn("{} {}", __PRETTY_FUNCTION__, jsn.dump(2));
+                    rp.deliver(extend);
+                } else {
+                    // we got valid results..
+                    // get number of leafs
+                    auto files = JsonStore(R"([])"_json);
+                    // scan audio versions
 
-                        for (const auto &v : jsn.at("data").at("latest_versions")) {
-                            for (const auto &i : v.at("files")) {
-                                // check we want it..
-                                if (i.at("type") == "METADATA" or i.at("type") == "THUMBNAIL")
-                                    continue;
+                    for (const auto &v : jsn.at("data").at("latest_versions")) {
+                        for (const auto &i : v.at("files")) {
+                            // check we want it..
+                            if (i.at("type") == "METADATA" or i.at("type") == "THUMBNAIL")
+                                continue;
 
-                                // need to filter unsupported leafs..
-                                FrameList frame_list;
+                            // need to filter unsupported leafs..
+                            FrameList frame_list;
 
-                                try {
-                                    auto uri =
-                                        parse_cli_posix_path(i.at("path"), frame_list, false);
-                                    if (is_file_supported(uri) and server_path_or_local(uri))
-                                        files.push_back(i);
-                                } catch (const std::exception &err) {
-                                    spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
-                                }
+                            try {
+                                auto uri =
+                                    parse_cli_posix_path(i.at("path"), frame_list, false);
+                                if (is_file_supported(uri) and server_path_or_local(uri))
+                                    files.push_back(i);
+                            } catch (const std::exception &err) {
+                                spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
                             }
                         }
-
-                        // spdlog::warn("{} {}", *count, (*results).size());
-                        auto auto_responder = AutoResponder<UuidActorVector>(files.size(), rp);
-                        auto_responder.result() = extend;
-
-                        for (const auto &i : files) {
-                            // spdlog::warn("{}", i.dump(2));
-                            auto payload    = JsonStore(i);
-                            payload["show"] = show;
-
-                            mail(
-                                media::add_media_source_atom_v,
-                                payload,
-                                media_rate,
-                                use_stalk_name_for_audio_sources_)
-                                .request(pool_, infinite)
-                                .then(
-                                    [=](const UuidActor &ua) mutable {
-                                        if (not ua.uuid().is_null())
-                                            auto_responder.result().push_back(ua);
-                                        auto_responder.decrement();
-                                    },
-                                    [=](error &err) mutable {
-                                        auto_responder.decrement(err);
-                                        log_caf_error(err);
-                                    });
-                        }
                     }
-                } catch (const std::exception &err) {
-                    spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
-                    rp.deliver(extend);
+
+                    // spdlog::warn("{} {}", *count, (*results).size());
+                    auto auto_responder     = AutoResponder<UuidActorVector>(files.size(), rp);
+                    auto_responder.result() = extend;
+
+                    for (const auto &i : files) {
+                        // spdlog::warn("{}", i.dump(2));
+                        auto payload    = JsonStore(i);
+                        payload["show"] = show;
+
+                        mail(
+                            media::add_media_source_atom_v,
+                            payload,
+                            media_rate,
+                            use_stalk_name_for_audio_sources_)
+                            .request(pool_, infinite)
+                            .then(
+                                [=](const UuidActor &ua) mutable {
+                                    if (not ua.uuid().is_null())
+                                        auto_responder.result().push_back(ua);
+                                    auto_responder.decrement();
+                                },
+                                [=](error &err) mutable {
+                                    auto_responder.decrement(err);
+                                    log_caf_error(err);
+                                });
+                    }
                 }
-            },
-            [=](error &err) mutable {
-                log_caf_error(err);
+            } catch (const std::exception &err) {
+                spdlog::warn("{} {} {}", __PRETTY_FUNCTION__, err.what(), response.body);
                 rp.deliver(extend);
-            });
+            }
+        },
+        [=](error &err) mutable {
+            log_caf_error(err);
+            rp.deliver(extend);
+        });
 }
 
 template <typename T>
@@ -1777,6 +1934,15 @@ void IvyDataSourceActor<T>::order_new_media_sources(
         return;
     }
 
+    auto ord = [=](const std::string &a) -> int {
+        auto ff = std::find(preferred_video_source_.begin(), preferred_video_source_.end(), a);
+        if (ff != preferred_video_source_.end()) {
+            return std::distance(preferred_video_source_.begin(), ff);
+        }
+        return std::numeric_limits<int>::max();
+    };
+
+    std::string alt = fmt::format("({})", default_audio_source_);
     fan_out_request<policy::select_all>(
         vector_to_caf_actor_vector(new_media_sources), infinite, utility::detail_atom_v)
         .then(
@@ -1785,11 +1951,16 @@ void IvyDataSourceActor<T>::order_new_media_sources(
                 // default_audio_source_ which will be first in the list
                 std::sort(
                     details.begin(), details.end(), [=](const auto &a, const auto &b) -> bool {
-                        if (a.name_ == default_audio_source_)
+                        if (a.name_ == default_audio_source_ || a.name_.find(alt) != std::string::npos)
                             return true;
-                        if (b.name_ == default_audio_source_)
+                        if (b.name_ == default_audio_source_ || b.name_.find(alt) != std::string::npos)
                             return false;
+
+                        int a_ord = ord(a.name_);
+                        int b_ord = ord(b.name_);
+                        if (a_ord != b_ord) return a_ord < b_ord;
                         return a.name_ < b.name_;
+
                     });
 
                 utility::UuidActorVector reordered;
@@ -1809,21 +1980,22 @@ void IvyDataSourceActor<T>::order_new_media_sources(
             });
 }
 
-template <typename T>
-void IvyDataSourceActor<T>::read_otio_sidecar(const std::string &otio_path, const caf::actor &media_actor)
-{
+void read_otio_sidecar(
+    const std::string &otio_path, const caf::actor &media_actor, caf::scoped_actor &sys) {
 
     /*
     http://jira.dneg.com/browse/XSTUDIO-3509
 
-    FEAT Anim RLO has been adding an OTIO sidecar to some outputs (like playblasts). This sets 'suggested'
-    frame ranges for the media for insertion into the RLO cut. It comes from the client edit and here we
-    use it to set 'suggested' frame range for the media to be used later in the conform engine fallback
-    behaviour. See TimelineActor::auto_insert_media_at_playhead_clip and 
+    FEAT Anim RLO has been adding an OTIO sidecar to some outputs (like playblasts). This sets
+    'suggested' frame ranges for the media for insertion into the RLO cut. It comes from the
+    client edit and here we use it to set 'suggested' frame range for the media to be used later
+    in the conform engine fallback behaviour. See
+    TimelineActor::auto_insert_media_at_playhead_clip and
     TimelineActor::auto_replace_media_at_playhead_clip for where it gets used.
 
-    Arguably this is DNEG business logic polluting the core classes, but the frame handles suggestion 
-    metadata could be generic and of use to other studios so we will keep it here for now. 
+    Arguably this is DNEG business logic polluting the core classes, but the frame handles
+    suggestion metadata could be generic and of use to other studios so we will keep it here for
+    now.
 
     */
 
@@ -1832,27 +2004,65 @@ void IvyDataSourceActor<T>::read_otio_sidecar(const std::string &otio_path, cons
     try {
 
         otio::ErrorStatus error_status;
-        auto timeline = otio::SerializableObject::Retainer<otio::Timeline>(
-                dynamic_cast<otio::Timeline *>(otio::Timeline::from_json_file(otio_path, &error_status)));
+        auto timeline =
+            otio::SerializableObject::Retainer<otio::Timeline>(dynamic_cast<otio::Timeline *>(
+                otio::Timeline::from_json_file(otio_path, &error_status)));
         if (otio::is_error(error_status)) {
             throw std::runtime_error(error_status.full_description.c_str());
         }
         if (timeline) {
 
-            for (const auto &vid_track: timeline->video_tracks()) {
-                for (const auto &clip: vid_track->children()) {
+            for (const auto &vid_track : timeline->video_tracks()) {
+                for (const auto &clip : vid_track->children()) {
                     if (auto clip_ptr = dynamic_cast<otio::Clip *>(&(*clip))) {
-                        if (clip_ptr->source_range() && clip_ptr->media_reference() && clip_ptr->media_reference()->available_range()) {
 
-                            if (clip_ptr->source_range()->start_time() != clip_ptr->media_reference()->available_range()->start_time() ||
-                                clip_ptr->source_range()->duration() != clip_ptr->media_reference()->available_range()->duration()) {
+                        utility::JsonStore clip_meta;
+                        try {
+                            otio::ErrorStatus err;
+                            auto clip_meta =
+                                nlohmann::json::parse(clip_ptr->to_json_string(&err, {}, 0));
+                            if (clip_meta.contains("metadata")) {
+                                request_receive<bool>(
+                                    *sys,
+                                    media_actor,
+                                    json_store::set_json_atom_v,
+                                    utility::Uuid(),
+                                    JsonStore(clip_meta.at("metadata")),
+                                    "/metadata/conform/otio_sidecar_metadata");
+                            }
+                            /*if (clip_meta.count("metadata"))
+                                clip_metadata = JsonStore(clip_meta.at("metadata"));*/
 
-                                caf::scoped_actor sys{system()};
-                                request_receive<bool>(*sys, media_actor, json_store::set_json_atom_v, utility::Uuid(), JsonStore({
-                                    {"otio_sidecar", otio_path},
-                                    {"start_frame", clip_ptr->source_range()->start_time().to_frames()},
-                                    {"duration_frames", clip_ptr->source_range()->duration().to_frames()}
-                                }), "/metadata/conform/suggested_clip_range");
+                        } catch (const std::exception &err) {
+                            spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
+                        }
+
+                        if (clip_ptr->source_range() && clip_ptr->media_reference() &&
+                            clip_ptr->media_reference()->available_range()) {
+
+                            if (clip_ptr->source_range()->start_time() !=
+                                    clip_ptr->media_reference()
+                                        ->available_range()
+                                        ->start_time() ||
+                                clip_ptr->source_range()->duration() !=
+                                    clip_ptr->media_reference()
+                                        ->available_range()
+                                        ->duration()) {
+
+                                request_receive<bool>(
+                                    *sys,
+                                    media_actor,
+                                    json_store::set_json_atom_v,
+                                    utility::Uuid(),
+                                    JsonStore(
+                                        {{"otio_sidecar", otio_path},
+                                         {"start_frame",
+                                          clip_ptr->source_range()->start_time().to_frames()},
+                                         {"duration_frames",
+                                          clip_ptr->source_range()->duration().to_frames()}}),
+                                    "/metadata/conform/suggested_clip_range");
+
+
                                 return;
                             }
                         }
@@ -1861,7 +2071,7 @@ void IvyDataSourceActor<T>::read_otio_sidecar(const std::string &otio_path, cons
             }
         }
 
-    } catch ( std::exception & e) {
+    } catch (std::exception &e) {
         spdlog::warn("{} {}", __PRETTY_FUNCTION__, e.what());
     }
 }

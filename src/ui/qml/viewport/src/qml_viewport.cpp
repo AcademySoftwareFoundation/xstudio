@@ -46,7 +46,7 @@ int qtModifierToOurs(const Qt::KeyboardModifiers qt_modifiers) {
     return result;
 }
 
-Signature::InputType qtInputTypeToOurs(QInputDevice::DeviceType qt_inputType) {
+/*Signature::InputType qtInputTypeToOurs(QInputDevice::DeviceType qt_inputType) {
     Signature::InputType result;
 
     switch (qt_inputType) {
@@ -76,7 +76,7 @@ Signature::InputType qtInputTypeToOurs(QInputDevice::DeviceType qt_inputType) {
     }
 
     return result;
-}
+}*/
 
 Signature::PointerType qtPointerTypeToOurs(QPointingDevice::PointerType qt_pointerType) {
     Signature::PointerType result;

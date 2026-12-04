@@ -483,6 +483,10 @@ inline fs::file_time_type get_file_mtime(const std::string path) {
     return mtim;
 }
 
+inline bool file_exists(const caf::uri &path) {
+    return fs::exists(uri_to_posix_path(path));
+}
+
 inline fs::file_time_type get_file_mtime(const caf::uri &path) {
     return get_file_mtime(uri_to_posix_path(path));
 }

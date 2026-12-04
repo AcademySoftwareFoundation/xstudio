@@ -585,6 +585,8 @@ void OpenGLViewportRenderer::init_shader_uniforms(
             active_shader_program_->set_shader_parameters(image_to_be_drawn);
             active_shader_program_->set_shader_parameters(
                 image_to_be_drawn.colour_pipe_uniforms());
+            active_shader_program_->set_shader_parameters(
+                image_to_be_drawn.extra_shader_uniforms());
         }
     } catch (std::exception &e) {
         spdlog::error("{} {}", __PRETTY_FUNCTION__, e.what());

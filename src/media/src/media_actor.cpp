@@ -674,25 +674,42 @@ caf::message_handler MediaActor::message_handler() {
             return rp;
         },
 
-        [=](current_media_source_atom, const Uuid &uuid) -> bool {
+        [=](current_media_source_atom, const Uuid &uuid) -> result<bool> {
+
+            // sets the current media source. We do a check that the source
+            // has audio before setting it as the current audio source. The
+            // reason is that a datasource plugin might have an opinion about
+            // which media source should be active - but it might not know 
+            // whether the source supports audio or not. If it doesn't we can
+            // rely on the audio source setting mechanism (see auto_set_current_source)
+            auto rp = make_response_promise<bool>();
             auto result = base_.set_current(uuid, MT_IMAGE);
-            result |= base_.set_current(uuid, MT_AUDIO);
-
-            // might need this when adding initial media source ?
-            // do we need to specify which media type is changing ?
-            if (result) {
-                anon_mail(media_display_info_atom_v).send(this);
-                anon_mail(human_readable_info_atom_v, true).send(this);
-                base_.send_changed();
-                mail(
-                    utility::event_atom_v,
-                    current_media_source_atom_v,
-                    UuidActor(base_.current(), media_sources_.at(base_.current())),
-                    MT_IMAGE)
-                    .send(base_.event_group());
-            }
-
-            return result;
+            mail(get_media_type_atom_v, MT_AUDIO).request(media_sources_.at(uuid), infinite).then(
+                [=](const bool has_audio) mutable {
+                    if (has_audio) {
+                        result |= base_.set_current(uuid, MT_AUDIO);
+                    }
+                    // might need this when adding initial media source ?
+                    // do we need to specify which media type is changing ?
+                    if (result) {
+                        anon_mail(media_display_info_atom_v).send(this);
+                        anon_mail(human_readable_info_atom_v, true).send(this);
+                        base_.send_changed();
+                        mail(
+                            utility::event_atom_v,
+                            current_media_source_atom_v,
+                            UuidActor(base_.current(), media_sources_.at(base_.current())),
+                            MT_IMAGE)
+                            .send(base_.event_group());
+                    }
+                    rp.deliver(result);
+                },
+                [=](caf::error &err) mutable {
+                    log_caf_error(err);
+                    rp.deliver(result);
+                });
+            
+            return rp;
         },
 
         [=](current_media_source_atom,
@@ -783,7 +800,7 @@ caf::message_handler MediaActor::message_handler() {
                 .then(
                     [=](bool) mutable {
                         try {
-                            mail(atom, media_type, ranges, clip_uuid)
+                            mail(atom, media_type, ranges, override_rate, clip_uuid)
                                 .request(media_sources_.at(base_.current(media_type)), infinite)
                                 .then(
                                     [=](const media::AVFrameIDs &ids) mutable {

@@ -3,7 +3,7 @@
 
 import numpy as np
 
-from xstudio.core import AttributeRole, Uuid
+from xstudio.core import AttributeRole, Uuid, URI
 from xstudio.plugin import PluginBase
 
 # This plugin is intended to allow for various utility functions to be 
@@ -93,6 +93,21 @@ class UtilityPythonPlugin(PluginBase):
                 tr[0] = [-abs(tr[0][0]) if flop else abs(tr[0][0]), tr[0][1], tr[0][2], tr[0][3]]
                 tr[1] = [tr[1][0], -abs(tr[1][1]) if flip else abs(tr[1][1]), tr[1][2], tr[1][3]]
                 media.transform_matrix = tr
+
+    def load_audio_sync_ref(self, frame_rate):
+
+        playlist = None
+        for pl in self.connection.api.session.playlists:
+            if pl.name == 'Audio Sync Reference':
+                playlist = pl
+        if not playlist:
+            playlist = self.connection.api.session.create_playlist('Audio Sync Reference')[1]
+        media = playlist.add_media(URI('xstudio://sync_test/{}fps_audio_sync_ref.refmedia'.format(int(frame_rate))))
+        self.connection.api.session.viewed_container = playlist
+        playlist.playhead_selection.set_selection([media.uuid])
+        playlist.playhead.playing = True
+
+
 
 def create_plugin_instance(connection):
     """Create and return a plugin instance."""

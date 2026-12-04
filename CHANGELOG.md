@@ -4,20 +4,52 @@ All notable changes to xSTUDIO are documented in this file. User-facing release 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] - v1.4.x
+## [Unreleased] - v1.5.x
 
-Covers changes after commit `eb3d235e`.
+Covers changes after commit `bb05faa3a57ac9fd8854e1b9a62c2c657f859498`.
+
+### Added
+
+- Optional embedded web browser panel and WebBridge API.
+- Export/import of interface layouts from the File menu.
+- Media renaming and a "Media Name" media-list field.
+- 24 fps and 60 fps audio-sync reference media in Help > Audio Sync Reference.
+- On-screen audio/video source information and an improved viewport audio-status display.
+- Exposure as a pixel-probe option and embedded-thumbnail support for OIIO media.
+- macOS: hardware-assisted H.264, HEVC and ProRes decoding via VideoToolbox.
+- Global media-selection and flag-colour hotkeys.
+
+### Changed
+
+- Improved audio playback with mixed-rate video and audio sources in timelines.
+- Shift+Up/Down extends or contracts the current selection globally and scrolls it into view.
+- Compare modes can be assigned hotkeys.
+
+### Fixed
+
+- Audio can go out of sync in string mode when audio and video come from different files.
+- Audio-buffer recycling after sample-rate conversion.
+- 4:2:2 chroma interpolation across the full image width.
+- Timeline: dropping a clip just ahead of the next clip with a leftward overwrite move no longer deletes intervening clips.
+- Trackpad scrolling and tablet-pen viewport zoom/pan.
+- HUD checkbox backgrounds.
+- Annotation-export filenames, progress, macOS dialogs, and graded-media crashes.
+- Python media creation from URIs, timeline undo state, and Shift+6 hotkey assignment.
+
+## v1.4.x
+
+Covers changes from commit `eb3d235e` through `bb05faa3a57ac9fd8854e1b9a62c2c657f859498`.
 
 ### Added
 
 - Compare multiple timelines at once with a shared playhead.
-- 'Manual' frame align mode for compare modes, with per-source offsets that persist in the session.
+- "Manual" frame align mode for compare modes, with per-source offsets that persist in the session.
 - Hotkey to split a timeline clip at the current frame (default `Meta+S`).
-- Numeric keypad keys can be used as independent hotkeys.
-- Escape hotkey acts as a workflow reset: it resets the viewport and exits fullscreen.
-- Media panel scroll features and additional hotkeys.
+- Independent numeric-keypad hotkeys and an Escape workflow reset.
+- Media panel scrolling and additional hotkeys.
 - Filesystem browser feature additions and improvements.
-- Interface layouts can be exported to and imported from a file (File > Export > Layouts ... and File > Import > Layouts ...), provided by the new `layout_io` Python plugin.
+- EXIF metadata support.
+- Automatic crash reports and per-session log files.
 - macOS: "Open With" support in the Finder context menu.
 - Apple modifier key names are displayed in the UI.
 - Portable Windows packaging target and a Windows build automation script (`scripts/build_windows.ps1`).
@@ -43,6 +75,7 @@ Covers changes after commit `eb3d235e`.
 
 - Python: typo in `subset.py` prevented `parent_playlist()` from working.
 - Python: event group callback routing in the Python actor.
+- Pixel probes for OIIO media and probes outside image bounds.
 - Blender multilayer EXR decoding.
 - PDF reader producing garbled black results.
 - Grading mask not shown with a core-profile OpenGL context.
@@ -50,6 +83,7 @@ Covers changes after commit `eb3d235e`.
 - OTIO reader: replaced `clip_if()`, which was removed from OpenTimelineIO, with `find_clips`.
 - Windows: UNC paths handled with both separator styles; UNC path only built from a file URI.
 - Linux leading-slash path fixup now applied on all platforms.
+- Windows drive-letter handling in path resolution.
 - macOS: app-level snippets were missing.
 - `Attribute::uuid()` defined out-of-line so its `any_cast` cannot mismatch.
 - Error message when the number of columns is small (array length check).

@@ -36,6 +36,8 @@ Item {
     // decorations accordingly
     property var comparedTimelineIds: currentPlayhead.comparedTimelineIds
     onComparedTimelineIdsChanged: {
+        if (!comparedTimelineIds)
+            return;
         let timline_compared = -1
         for (var i = 0; i < comparedTimelineIds.length; ++i) {
             if (helpers.QUuidFromUuidString(comparedTimelineIds[i]) == actorUuidRole) {

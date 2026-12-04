@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <chrono>
+#include <cstring>
 
 #include <caf/policy/select_all.hpp>
 #include <caf/unit.hpp>
@@ -29,8 +30,8 @@ template <typename T>
 void copy_audio_samples(
     AudioBufPtr &buffer_to_fill,
     const timebase::flicks buffer_to_fill_timestamp,
-    const AudioBufPtr &source_buffer,
-    const timebase::flicks source_buffer_timestamp);
+    const std::vector<AudioBufPtr> &source_audio_buffers,
+    const std::vector<timebase::flicks> &source_buffer_timestamps);
 
 SubPlayhead::SubPlayhead(
     caf::actor_config &cfg,
@@ -344,7 +345,7 @@ void SubPlayhead::init() {
 
         [=](flicks_to_logical_frame_atom atom, timebase::flicks flicks) -> int {
             timebase::flicks frame_period, timeline_pts;
-            std::shared_ptr<const media::AVFrameID> frame =
+            media::AVFrameIDPtr frame =
                 get_frame(flicks, frame_period, timeline_pts);
             return logical_frame_from_pts(timeline_pts);
         },
@@ -690,7 +691,7 @@ void SubPlayhead::init() {
             // this is a 'kick' message telling us to re-broadcast current media
             // back to the parent playhead
             timebase::flicks frame_period, timeline_pts;
-            std::shared_ptr<const media::AVFrameID> frame =
+            media::AVFrameIDPtr frame =
                 get_frame(position_flicks_, frame_period, timeline_pts);
             if (frame)
                 current_source_ = utility::Uuid();
@@ -822,7 +823,7 @@ void SubPlayhead::init() {
                 // do proper time-stretching of audio.
 
                 timebase::flicks frame_period, frame_pts;
-                std::shared_ptr<const media::AVFrameID> frame =
+                media::AVFrameIDPtr frame =
                     get_frame(buffer_pts, frame_period, frame_pts, 0);
 
                 // make an audio buffer that matches the current frame duration
@@ -860,44 +861,53 @@ void SubPlayhead::init() {
 
                 auto check_and_deliver = [=]() mutable {
                     (*rcount)++;
-                    if (*rcount == 5)
+                    if (*rcount == 5) {
                         rp.deliver(buffer_to_fill);
+                    }
                 };
 
-                // we fetch 2 audio frames either side of current frame to
-                // ensure we have all the audio required to fill 'buffer_to_fill'
-                // whose duration may not align with the frame period of the current video frame
-                for (int i = -2; i <= 2; ++i) {
+                // work out which audio frames we need to fully cover the duration
+                // of 'buffer_to_fill'
+                media::AVFrameIDs required_frames;
+                std::vector<timebase::flicks> frames_pts;
+                const timebase::flicks buffer_end =
+                    buffer_pts +
+                    (timebase::k_flicks_one_second * buffer_to_fill->num_samples()) /
+                        buffer_to_fill->sample_rate();
 
+                for (int step = 0; step < 5; ++step) {
                     timebase::flicks frame_period, frame_pts;
-                    std::shared_ptr<const media::AVFrameID> frame =
-                        get_frame(buffer_pts, frame_period, frame_pts, i);
-
+                    auto frame = get_frame(buffer_pts, frame_period, frame_pts, step);
                     if (!frame) {
-
-                        check_and_deliver();
-                        continue;
+                        break;
                     }
 
-                    mail(media_reader::get_audio_atom_v, *(frame.get()), false, uuid_)
-                        .request(pre_reader_, std::chrono::seconds(20))
-                        .then(
+                    required_frames.push_back(frame);
+                    frames_pts.push_back(frame_pts);
 
-                            [=](const AudioBufPtr &audio_buffer) mutable {
-                                if (audio_buffer) {
-                                    copy_audio_samples<int16_t>(
-                                        buffer_to_fill, buffer_pts, audio_buffer, frame_pts);
-                                }
-
-                                check_and_deliver();
-                            },
-                            [=](const error &err) mutable {
-                                spdlog::critical(
-                                    "SubPlayhead buffer read timeout for frame {}",
-                                    to_string(frame->key()));
-                                check_and_deliver();
-                            });
+                    // This frame must be fetched before checking its end. The
+                    // previous version checked the following frame and could
+                    // omit the frame covering the end of the destination.
+                    if (frame_pts + frame_period >= buffer_end) {
+                        break;
+                    }
                 }
+
+                // now we fetch the audio buffers
+                mail(media_reader::get_audio_atom_v, required_frames, uuid_)
+                    .request(pre_reader_, std::chrono::seconds(20))
+                    .then(
+
+                        [=](const std::vector<AudioBufPtr> &audio_buffers) mutable {
+
+                            copy_audio_samples<int16_t>(
+                                    buffer_to_fill, buffer_pts,audio_buffers, frames_pts);
+                            rp.deliver(buffer_to_fill);
+
+                        },
+                        [=](caf::error &err) {
+                            log_caf_error(err);
+                        });
             }
 
             return rp;
@@ -907,7 +917,7 @@ void SubPlayhead::init() {
             // audio buf retrieval for the current playhead position
             auto rp = make_response_promise<AudioBufPtr>();
             timebase::flicks frame_period, timeline_pts;
-            std::shared_ptr<const media::AVFrameID> frame =
+            media::AVFrameIDPtr frame =
                 get_frame(position_flicks_, frame_period, timeline_pts);
 
             if (!frame) {
@@ -938,7 +948,7 @@ void SubPlayhead::init() {
         [=](image_buffer_atom) -> result<ImageBufPtr> {
             auto rp = make_response_promise<ImageBufPtr>();
             timebase::flicks frame_period, timeline_pts;
-            std::shared_ptr<const media::AVFrameID> frame =
+            media::AVFrameIDPtr frame =
                 get_frame(position_flicks_, frame_period, timeline_pts);
 
             if (!frame) {
@@ -1158,7 +1168,7 @@ void SubPlayhead::set_position(
     playback_velocity_ = velocity;
 
     timebase::flicks frame_period, timeline_pts;
-    std::shared_ptr<const media::AVFrameID> frame = get_frame(time, frame_period, timeline_pts);
+    media::AVFrameIDPtr frame = get_frame(time, frame_period, timeline_pts);
     int logical_frame                             = logical_frame_from_pts(timeline_pts);
 
     if (playing && precache_start_frame_ != std::numeric_limits<int>::lowest()) {
@@ -1267,7 +1277,7 @@ void SubPlayhead::set_position(
 
 void SubPlayhead::broadcast_image_frame(
     const utility::time_point when_to_show_frame,
-    std::shared_ptr<const media::AVFrameID> frame_media_pointer,
+    media::AVFrameIDPtr frame_media_pointer,
     const bool playing,
     const timebase::flicks timeline_pts) {
 
@@ -1366,7 +1376,7 @@ void SubPlayhead::broadcast_image_frame(
 
 void SubPlayhead::broadcast_audio_frame(
     const utility::time_point /*when_to_show_frame*/,
-    std::shared_ptr<const media::AVFrameID> frame_media_pointer,
+    media::AVFrameIDPtr frame_media_pointer,
     const bool scrubbing) {
 
     // This function is called every time we play a new frame of audio ..
@@ -1658,7 +1668,7 @@ void SubPlayhead::request_future_frames() {
                     imbuf.set_playhead_logical_duration(logical_frames_.size());
                     imbuf.set_timline_timestamp(*(tp++));
                     imbuf.when_to_display()                        = (idsp)->first;
-                    std::shared_ptr<const media::AVFrameID> av_idx = (idsp++)->second;
+                    media::AVFrameIDPtr av_idx = (idsp++)->second;
 
                     if (av_idx) {
                         imbuf.set_frame_id(*(av_idx.get()));
@@ -1824,7 +1834,7 @@ void SubPlayhead::get_full_timeline_frame_list(caf::typed_response_promise<caf::
 
     const auto request_update_timepoint = utility::clock::now();
 
-    mail(media::get_media_pointers_atom_v, media_type_, time_source_mode_, override_frame_rate_)
+    mail(media::get_media_pointers_atom_v, media_type_, time_source_mode_, FrameRate())
         .request(source_.actor(), infinite)
         .then(
             [=](const media::FrameTimeMapPtr &mpts) mutable {
@@ -1966,7 +1976,7 @@ void SubPlayhead::get_full_timeline_frame_list(caf::typed_response_promise<caf::
             });
 }
 
-std::shared_ptr<const media::AVFrameID> SubPlayhead::get_frame(
+media::AVFrameIDPtr SubPlayhead::get_frame(
     const timebase::flicks &time,
     timebase::flicks &frame_period,
     timebase::flicks &timeline_pts,
@@ -2068,7 +2078,7 @@ timebase::flicks SubPlayhead::get_next_or_previous_clip_start_position(
     }
 
     timebase::flicks frame_period, timeline_pts;
-    std::shared_ptr<const media::AVFrameID> frame =
+    media::AVFrameIDPtr frame =
         get_frame(ref_position, frame_period, timeline_pts);
     int logical = logical_frame_from_pts(timeline_pts);
 
@@ -2643,62 +2653,117 @@ template <typename T>
 void copy_audio_samples(
     AudioBufPtr &buffer_to_fill,
     const timebase::flicks buffer_to_fill_timestamp,
-    const AudioBufPtr &source_buffer,
-    const timebase::flicks source_buffer_timestamp) {
+    const std::vector<AudioBufPtr> &source_audio_buffers,
+    const std::vector<timebase::flicks> &source_buffer_timestamps) {
 
-    if (buffer_to_fill->num_channels() != source_buffer->num_channels() ||
-        buffer_to_fill->sample_rate() != source_buffer->sample_rate()) {
-        // The sample rate is set globally througout the application with
-        // /core/audio/windows_audio_prefs/sample_rate preference, so this
-        // can't happen!
-        spdlog::warn("{} mismatch in audio buffer sample rates.", __PRETTY_FUNCTION__);
+    if (!buffer_to_fill || source_audio_buffers.empty() || source_buffer_timestamps.empty()) {
         return;
     }
 
+    const auto num_pairs = std::min(source_audio_buffers.size(), source_buffer_timestamps.size());
+    if (!num_pairs) {
+        return;
+    }
+
+    const size_t samples_per_second =
+        size_t(buffer_to_fill->sample_rate()) * size_t(buffer_to_fill->num_channels());
     const size_t dest_size_samples =
-        buffer_to_fill->num_samples() * buffer_to_fill->num_channels();
-    const size_t src_size_samples =
-        source_buffer->num_samples() * source_buffer->num_channels();
-    const size_t fsr = source_buffer->sample_rate() * source_buffer->num_channels();
+        size_t(buffer_to_fill->num_samples()) * size_t(buffer_to_fill->num_channels());
 
-    // As far as the playhead is concerned, audio buffers are aligned with video frames.
-    // However, the sample data in the buffer is not exactly aligned (because the
-    // chunking of audio samples coming from ffmpeg is typically independent of the video
-    // frame duration).
-    // EDIT: the above is no longer true, we are aligning audio with video buffers in
-    // the FFMPeg reader.
-    /*const auto source_first_sample_timestamp = std::chrono::duration_cast<timebase::flicks>(
-        source_buffer_timestamp + source_buffer->time_delta_to_video_frame());*/
-
-    const auto source_first_sample_timestamp = source_buffer_timestamp;
-
-    size_t offset_into_dest   = 0;
-    size_t offset_into_source = 0;
-    if (source_first_sample_timestamp < buffer_to_fill_timestamp) {
-        const size_t msec = std::chrono::duration_cast<std::chrono::microseconds>(
-                                buffer_to_fill_timestamp - source_first_sample_timestamp)
-                                .count();
-        offset_into_source = msec * fsr / 1000000;
-    } else {
-        const size_t msec = std::chrono::duration_cast<std::chrono::microseconds>(
-                                source_first_sample_timestamp - buffer_to_fill_timestamp)
-                                .count();
-        offset_into_dest = msec * fsr / 1000000;
-    }
-
-    size_t n_samps_to_copy =
-        std::min(src_size_samples - offset_into_source, dest_size_samples - offset_into_dest);
-
-    if (offset_into_source > src_size_samples || offset_into_dest > dest_size_samples) {
-        // no overlap
+    if (!samples_per_second || !dest_size_samples) {
         return;
     }
 
-    T *dst = reinterpret_cast<T *>(buffer_to_fill->buffer());
-    dst += offset_into_dest;
-    T *src = reinterpret_cast<T *>(source_buffer->buffer());
-    src += offset_into_source;
-    memcpy(dst, src, n_samps_to_copy * sizeof(T));
+    T *dst_base = reinterpret_cast<T *>(buffer_to_fill->buffer());
+    std::memset(dst_base, 0, dest_size_samples * sizeof(T));
+
+    auto to_sample_offset = [&](const timebase::flicks delta) -> size_t {
+        const auto micros =
+            std::chrono::duration_cast<std::chrono::microseconds>(delta).count();
+        if (micros <= 0) {
+            return 0;
+        }
+
+        // AudioBuffer storage is interleaved. Always advance by a complete
+        // sample frame so a channel's samples cannot be offset from another.
+        const auto sample_frames =
+            size_t((micros * static_cast<int64_t>(buffer_to_fill->sample_rate())) / 1000000);
+        return sample_frames * size_t(buffer_to_fill->num_channels());
+    };
+
+    size_t next_dest_sample = 0;
+    bool estimate_dest_offset = true;
+
+    for (size_t i = 0; i < num_pairs; ++i) {
+
+        const auto &source_first_sample_timestamp = source_buffer_timestamps[i];
+        const auto &source_buffer                 = source_audio_buffers[i];
+
+        // A null or otherwise unusable buffer breaks continuity. The next valid
+        // buffer must therefore be positioned from its timestamp, leaving the
+        // intervening destination range zeroed.
+        if (!source_buffer) {
+            estimate_dest_offset = true;
+            continue;
+        }
+
+        if (buffer_to_fill->num_channels() != source_buffer->num_channels() ||
+            buffer_to_fill->sample_rate() != source_buffer->sample_rate()) {
+            // The sample rate is set globally throughout the application with
+            // /core/audio/windows_audio_prefs/sample_rate preference, so this
+            // should not happen.
+            spdlog::warn("{} mismatch in audio buffer sample rates.", __PRETTY_FUNCTION__);
+            estimate_dest_offset = true;
+            continue;
+        }
+
+        const size_t src_size_samples =
+            size_t(source_buffer->num_samples()) * size_t(source_buffer->num_channels());
+        if (!src_size_samples) {
+            estimate_dest_offset = true;
+            continue;
+        }
+
+        size_t offset_into_dest   = next_dest_sample;
+        size_t offset_into_source = 0;
+
+        if (estimate_dest_offset) {
+            if (source_first_sample_timestamp < buffer_to_fill_timestamp) {
+                offset_into_dest = 0;
+                offset_into_source =
+                    to_sample_offset(buffer_to_fill_timestamp - source_first_sample_timestamp);
+            } else {
+                offset_into_dest =
+                    std::max(
+                        next_dest_sample,
+                        to_sample_offset(source_first_sample_timestamp - buffer_to_fill_timestamp));
+            }
+        }
+
+        if (offset_into_source >= src_size_samples || offset_into_dest >= dest_size_samples) {
+            continue;
+        }
+
+        const size_t n_samps_to_copy =
+            std::min(src_size_samples - offset_into_source, dest_size_samples - offset_into_dest);
+        if (!n_samps_to_copy) {
+            continue;
+        }
+
+        T *dst = dst_base + offset_into_dest;
+        T *src = reinterpret_cast<T *>(source_buffer->buffer()) + offset_into_source;
+        std::memcpy(dst, src, n_samps_to_copy * sizeof(T));
+
+        // Consecutive audio buffers are contiguous in sample data even when
+        // converting their flick timestamps to integer samples would round
+        // differently. Resume at the exact sample following the copied data.
+        next_dest_sample = offset_into_dest + n_samps_to_copy;
+        estimate_dest_offset = false;
+
+        if (next_dest_sample >= dest_size_samples) {
+            break;
+        }
+    }
 }
 
 void SubPlayhead::check_if_media_changed(const media::AVFrameID *frame_id) {

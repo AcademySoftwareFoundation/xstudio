@@ -1251,9 +1251,7 @@ void ShotBrowser::get_data_department(
         "Departments",
         JsonStore(filter),
         std::vector<std::string>({"name", "id"}),
-        std::vector<std::string>({"name"}),
-        1,
-        4999)
+        std::vector<std::string>({"name"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -1290,9 +1288,7 @@ void ShotBrowser::get_data_project(
         "Projects",
         JsonStore(filter),
         ProjectFields,
-        std::vector<std::string>({"name"}),
-        1,
-        4999)
+        std::vector<std::string>({"name"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -1481,9 +1477,7 @@ void ShotBrowser::get_pipe_step(caf::typed_response_promise<utility::JsonStore> 
 void ShotBrowser::get_data_user(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     auto filter = R"(
     {
@@ -1505,9 +1499,8 @@ void ShotBrowser::get_data_user(
         "HumanUsers",
         JsonStore(filter),
         HumanUserFields,
-        std::vector<std::string>({"name"}),
-        page,
-        4999)
+        std::vector<std::string>({"name"})
+    )
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -1515,22 +1508,14 @@ void ShotBrowser::get_data_user(
                     if (not data.count("data"))
                         rp.deliver(make_error(xstudio_error::error, data.dump(2)));
                     else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
+                        auto cache_key = QueryEngine::cache_name(type, project_id);
+                        engine().set_lookup(
+                            QueryEngine::cache_name("User", project_id),
+                            data.at("data"),
+                            engine().lookup());
+                        engine().set_cache(cache_key, data.at("data"));
 
-                        if (data.at("data").size() == 4999) {
-                            get_data_user(rp, type, project_id, page + 1, total);
-                        } else {
-                            auto cache_key = QueryEngine::cache_name(type, project_id);
-                            engine().set_lookup(
-                                QueryEngine::cache_name("User", project_id),
-                                total,
-                                engine().lookup());
-                            engine().set_cache(cache_key, total);
-
-                            rp.deliver(*engine().get_cache(cache_key));
-                        }
+                        rp.deliver(*engine().get_cache(cache_key));
                     }
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
@@ -1543,9 +1528,7 @@ void ShotBrowser::get_data_user(
 void ShotBrowser::get_data_shot_for_sequence(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     auto filter = R"(
     {
@@ -1562,26 +1545,15 @@ void ShotBrowser::get_data_shot_for_sequence(
         "Shots",
         JsonStore(filter),
         SequenceShotFields,
-        std::vector<std::string>({"id"}),
-        page,
-        4999)
+        std::vector<std::string>({"id"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
                 try {
                     if (not data.count("data"))
                         rp.deliver(make_error(xstudio_error::error, data.dump(2)));
-                    else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
-
-                        if (data.at("data").size() == 4999) {
-                            get_data_shot_for_sequence(rp, type, project_id, page + 1, total);
-                        } else {
-                            rp.deliver(total);
-                        }
-                    }
+                    else
+                        rp.deliver(data.at("data"));
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
                     rp.deliver(make_error(xstudio_error::error, err.what()));
@@ -1593,9 +1565,7 @@ void ShotBrowser::get_data_shot_for_sequence(
 void ShotBrowser::get_data_shot(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     if (not engine().get_cache(QueryEngine::cache_name("shotmanifest", project_id))) {
         auto req = JsonStore(
@@ -1606,7 +1576,7 @@ void ShotBrowser::get_data_shot(
             .request(caf::actor_cast<caf::actor>(this), infinite)
             .then(
                 [=](const JsonStore &) mutable {
-                    get_data_shot(rp, type, project_id, page, prev_data);
+                    get_data_shot(rp, type, project_id);
                 },
                 [=](error &err) mutable { rp.deliver(err); });
     } else {
@@ -1626,53 +1596,43 @@ void ShotBrowser::get_data_shot(
             "Shots",
             JsonStore(filter),
             extend_fields("Shots", ShotFields),
-            std::vector<std::string>({"code"}),
-            page,
-            4999)
+            std::vector<std::string>({"code"}))
             .request(shotgun_, infinite)
             .then(
-                [=](const JsonStore &data) mutable {
+                [=](JsonStore data) mutable {
                     try {
                         if (not data.count("data"))
                             rp.deliver(make_error(xstudio_error::error, data.dump(2)));
                         else {
-                            spdlog::stopwatch sw;
-                            auto total = prev_data;
-                            total.insert(
-                                total.end(), data.at("data").begin(), data.at("data").end());
+                            // spdlog::stopwatch sw;
+                            auto cache_key = QueryEngine::cache_name(type, project_id);
 
-                            if (data.at("data").size() == 4999) {
-                                get_data_shot(rp, type, project_id, page + 1, total);
-                            } else {
-                                auto cache_key = QueryEngine::cache_name(type, project_id);
+                            // inject metadata for dnshottags..
+                            // auto shot_tag_key =
+                            // QueryEngine::cache_name("ShotManifestTag",
+                            // i.at(shot_id_ptr)); engine().set_cache(shot_tag_key,
+                            // i.at(value_ptr));
+                            for (auto it = data.at("data").begin(); it != data.at("data").end(); ++it) {
+                                const auto &id = it->at("id");
 
-                                // inject metadata for dnshottags..
-                                // auto shot_tag_key =
-                                // QueryEngine::cache_name("ShotManifestTag",
-                                // i.at(shot_id_ptr)); engine().set_cache(shot_tag_key,
-                                // i.at(value_ptr));
-                                for (auto it = total.begin(); it != total.end(); ++it) {
-                                    const auto &id = it->at("id");
+                                auto value = engine().get_cache(
+                                    QueryEngine::cache_name("ShotManifestTag", id));
 
-                                    auto value = engine().get_cache(
-                                        QueryEngine::cache_name("ShotManifestTag", id));
+                                if (value)
+                                    (*it)["attributes"]["sg_custom_entity29"] = *value;
 
-                                    if (value)
-                                        (*it)["attributes"]["sg_custom_entity29"] = *value;
-
-                                    // add to shot cache..
-                                    if (not shot_cache_.count(id))
-                                        shot_cache_[id] = *it;
-                                }
-
-                                engine().set_lookup(
-                                    QueryEngine::cache_name("Shot", project_id),
-                                    total,
-                                    engine().lookup());
-                                engine().set_cache(cache_key, total);
-
-                                rp.deliver(*engine().get_cache(cache_key));
+                                // add to shot cache..
+                                if (not shot_cache_.count(id))
+                                    shot_cache_[id] = *it;
                             }
+
+                            engine().set_lookup(
+                                QueryEngine::cache_name("Shot", project_id),
+                                data.at("data"),
+                                engine().lookup());
+                            engine().set_cache(cache_key, data.at("data"));
+
+                            rp.deliver(*engine().get_cache(cache_key));
                         }
                     } catch (const std::exception &err) {
                         spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
@@ -1686,9 +1646,7 @@ void ShotBrowser::get_data_shot(
 void ShotBrowser::get_data_asset(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     auto filter = R"(
     {
@@ -1707,36 +1665,26 @@ void ShotBrowser::get_data_asset(
         "Assets",
         JsonStore(filter),
         AssetFields,
-        std::vector<std::string>({"sg_asset_name"}),
-        page,
-        4999)
+        std::vector<std::string>({"sg_asset_name"}))
         .request(shotgun_, infinite)
         .then(
-            [=](const JsonStore &data) mutable {
+            [=](JsonStore data) mutable {
                 try {
                     if (not data.count("data"))
                         rp.deliver(make_error(xstudio_error::error, data.dump(2)));
                     else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
+                        auto cache_key = QueryEngine::cache_name(type, project_id);
+                        // we need to rewrite data as code is not unique
+                        for (auto &i : data.at("data"))
+                            i["name"] = i["attributes"]["sg_asset_name"];
 
-                        if (data.at("data").size() == 4999) {
-                            get_data_asset(rp, type, project_id, page + 1, total);
-                        } else {
-                            auto cache_key = QueryEngine::cache_name(type, project_id);
-                            // we need to rewrite data as code is not unique
-                            for (auto &i : total)
-                                i["name"] = i["attributes"]["sg_asset_name"];
+                        engine().set_lookup(
+                            QueryEngine::cache_name("Asset", project_id),
+                            data.at("data"),
+                            engine().lookup());
+                        engine().set_cache(cache_key, data.at("data"));
 
-                            engine().set_lookup(
-                                QueryEngine::cache_name("Asset", project_id),
-                                total,
-                                engine().lookup());
-                            engine().set_cache(cache_key, total);
-
-                            rp.deliver(*engine().get_cache(cache_key));
-                        }
+                        rp.deliver(*engine().get_cache(cache_key));
                     }
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
@@ -1749,9 +1697,7 @@ void ShotBrowser::get_data_asset(
 void ShotBrowser::get_data_playlist(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     auto filter = R"(
     {
@@ -1770,9 +1716,7 @@ void ShotBrowser::get_data_playlist(
         "Playlists",
         JsonStore(filter),
         std::vector<std::string>({"id", "code"}),
-        std::vector<std::string>({"-created_at"}),
-        page,
-        4999)
+        std::vector<std::string>({"-created_at"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -1780,22 +1724,14 @@ void ShotBrowser::get_data_playlist(
                     if (not data.count("data"))
                         rp.deliver(make_error(xstudio_error::error, data.dump(2)));
                     else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
+                        auto cache_key = QueryEngine::cache_name(type, project_id);
+                        engine().set_lookup(
+                            QueryEngine::cache_name("Playlist", project_id),
+                            data.at("data"),
+                            engine().lookup());
+                        engine().set_cache(cache_key, data.at("data"));
 
-                        if (data.at("data").size() == 4999) {
-                            get_data_playlist(rp, type, project_id, page + 1, total);
-                        } else {
-                            auto cache_key = QueryEngine::cache_name(type, project_id);
-                            engine().set_lookup(
-                                QueryEngine::cache_name("Playlist", project_id),
-                                total,
-                                engine().lookup());
-                            engine().set_cache(cache_key, total);
-
-                            rp.deliver(*engine().get_cache(cache_key));
-                        }
+                        rp.deliver(*engine().get_cache(cache_key));
                     }
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
@@ -1912,9 +1848,7 @@ void ShotBrowser::get_data_unit(
         "CustomEntity24",
         JsonStore(filter),
         std::vector<std::string>({"code", "id"}),
-        std::vector<std::string>({"code"}),
-        1,
-        4999)
+        std::vector<std::string>({"code"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -1960,9 +1894,7 @@ void ShotBrowser::get_data_stage(
         "CustomEntity34",
         JsonStore(filter),
         std::vector<std::string>({"code", "id"}),
-        std::vector<std::string>({"code"}),
-        1,
-        4999)
+        std::vector<std::string>({"code"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -2016,24 +1948,21 @@ void ShotBrowser::get_data_group(
 void ShotBrowser::get_data_sequence(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     // cache inflight request, this call is costly so make sure we don't run concurrent
     // instances of it
     static std::map<int, std::vector<caf::typed_response_promise<utility::JsonStore>>> inflight;
-    if (page == 1) {
-        if (not inflight.count(project_id))
-            inflight[project_id] =
-                std::vector<caf::typed_response_promise<utility::JsonStore>>({rp});
-        else {
-            inflight[project_id].push_back(rp);
-            if (inflight[project_id].size() > 1) {
-                // spdlog::warn("get_data_sequence INFLIGHT.. {} {}", project_id,
-                // inflight[project_id].size());
-                return;
-            }
+
+    if (not inflight.count(project_id))
+        inflight[project_id] =
+            std::vector<caf::typed_response_promise<utility::JsonStore>>({rp});
+    else {
+        inflight[project_id].push_back(rp);
+        if (inflight[project_id].size() > 1) {
+            // spdlog::warn("get_data_sequence INFLIGHT.. {} {}", project_id,
+            // inflight[project_id].size());
+            return;
         }
     }
 
@@ -2067,111 +1996,101 @@ void ShotBrowser::get_data_sequence(
         "Sequences",
         JsonStore(filter),
         SequenceFields,
-        std::vector<std::string>({"code"}),
-        page,
-        4999)
+        std::vector<std::string>({"code"}))
         .request(shotgun_, infinite)
         .then(
-            [=](const JsonStore &data) mutable {
+            [=](JsonStore data) mutable {
                 try {
                     if (not data.count("data")) {
                         for (auto &i : inflight[project_id])
                             i.deliver(make_error(xstudio_error::error, data.dump(2)));
                         inflight[project_id].clear();
                     } else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
+                        // request and purge deleted shots.
+                        auto statusfilter                      = R"(
+                    {
+                        "logical_operator": "and",
+                        "conditions": [
+                            ["project", "is", {"type":"Project", "id": 0}]
+                        ]
+                    })"_json;
+                        statusfilter["conditions"][0][2]["id"] = project_id;
 
-                        if (data.at("data").size() == 4999) {
-                            get_data_sequence(rp, type, project_id, page + 1, total);
-                        } else {
-                            // request and purge deleted shots.
-                            auto statusfilter                      = R"(
-                        {
-                            "logical_operator": "and",
-                            "conditions": [
-                                ["project", "is", {"type":"Project", "id": 0}]
-                            ]
-                        })"_json;
-                            statusfilter["conditions"][0][2]["id"] = project_id;
+                        // ["sg_status_list", "in", ["na","del"]]
 
-                            // ["sg_status_list", "in", ["na","del"]]
+                        auto getShotData          = GetData;
+                        getShotData["project_id"] = project_id;
+                        getShotData["type"]       = "sequence_shot";
 
-                            auto getShotData          = GetData;
-                            getShotData["project_id"] = project_id;
-                            getShotData["type"]       = "sequence_shot";
+                        mail(get_data_atom_v, JsonStore(getShotData))
+                            .request(caf::actor_cast<caf::actor>(this), infinite)
+                            .then(
+                                [=](const JsonStore &statusdata) mutable {
+                                    try {
+                                        // build set of deleted shot id's
+                                        std::map<int64_t, nlohmann::json> shot_data;
+                                        for (const auto &i : statusdata)
+                                            shot_data[i.at("id").get<int64_t>()] = i;
 
-                            mail(get_data_atom_v, JsonStore(getShotData))
-                                .request(caf::actor_cast<caf::actor>(this), infinite)
-                                .then(
-                                    [=](const JsonStore &statusdata) mutable {
-                                        try {
-                                            // build set of deleted shot id's
-                                            std::map<int64_t, nlohmann::json> shot_data;
-                                            for (const auto &i : statusdata)
-                                                shot_data[i.at("id").get<int64_t>()] = i;
-
-                                            if (not shot_data.empty()) {
-                                                // iterate over sequence -> shots and remove
-                                                // deleted
-                                                for (auto &i : total) {
-                                                    auto &t =
-                                                        i["relationships"]["shots"]["data"];
-                                                    for (auto it = t.begin(); it != t.end();
-                                                         ++it) {
-                                                        if (shot_data.count(it->at("id"))) {
-                                                            it->update(shot_data[it->at("id")]);
-                                                        }
+                                        if (not shot_data.empty()) {
+                                            // iterate over sequence -> shots and remove
+                                            // deleted
+                                            for (auto &i : data.at("data")) {
+                                                auto &t =
+                                                    i["relationships"]["shots"]["data"];
+                                                for (auto it = t.begin(); it != t.end();
+                                                     ++it) {
+                                                    if (shot_data.count(it->at("id"))) {
+                                                        it->update(shot_data[it->at("id")]);
                                                     }
                                                 }
                                             }
-
-                                            // spdlog::warn("{}", total.dump(2));
-
-                                            engine().set_lookup(
-                                                QueryEngine::cache_name("Sequence", project_id),
-                                                total,
-                                                engine().lookup());
-
-                                            engine().set_reference_cache(
-                                                QueryEngine::cache_name(
-                                                    "Reference", project_id),
-                                                total,
-                                                engine().cache());
-
-                                            engine().set_lookup(
-                                                QueryEngine::cache_name("Reference", project_id),
-                                                *engine().get_cache(QueryEngine::cache_name("Reference", project_id)),
-                                                engine().lookup());
-
-
-                                            engine().set_shot_sequence_lookup(
-                                                QueryEngine::cache_name(
-                                                    "ShotSequence", project_id),
-                                                total,
-                                                engine().lookup());
-
-                                            auto cache_key =
-                                                QueryEngine::cache_name(type, project_id);
-                                            engine().set_cache(cache_key, total);
-
-                                            // spdlog::warn("{:.3} {}", sw2, project_id);
-
-                                            for (auto &i : inflight[project_id])
-                                                i.deliver(*engine().get_cache(cache_key));
-                                            inflight[project_id].clear();
-
-
-                                            // rp.deliver(*engine().get_cache(cache_key));
-                                        } catch (const std::exception &err) {
-                                            spdlog::warn(
-                                                "{} {}", __PRETTY_FUNCTION__, err.what());
-                                            set_exception(err);
                                         }
-                                    },
-                                    [=](error &err) mutable { set_error(err); });
-                        }
+
+                                        // spdlog::warn("{}", total.dump(2));
+
+                                        engine().set_lookup(
+                                            QueryEngine::cache_name("Sequence", project_id),
+                                             data.at("data"),
+                                            engine().lookup());
+
+                                        engine().set_reference_cache(
+                                            QueryEngine::cache_name(
+                                                "Reference", project_id),
+                                             data.at("data"),
+                                            engine().cache());
+
+                                        engine().set_lookup(
+                                            QueryEngine::cache_name("Reference", project_id),
+                                            *engine().get_cache(QueryEngine::cache_name("Reference", project_id)),
+                                            engine().lookup());
+
+
+                                        engine().set_shot_sequence_lookup(
+                                            QueryEngine::cache_name(
+                                                "ShotSequence", project_id),
+                                            data.at("data"),
+                                            engine().lookup());
+
+                                        auto cache_key =
+                                            QueryEngine::cache_name(type, project_id);
+                                        engine().set_cache(cache_key, data.at("data"));
+
+                                        // spdlog::warn("{:.3} {}", sw2, project_id);
+
+                                        for (auto &i : inflight[project_id])
+                                            i.deliver(*engine().get_cache(cache_key));
+                                        inflight[project_id].clear();
+
+
+                                        // rp.deliver(*engine().get_cache(cache_key));
+                                    } catch (const std::exception &err) {
+                                        spdlog::warn(
+                                            "{} {}", __PRETTY_FUNCTION__, err.what());
+                                        set_exception(err);
+                                    }
+                                },
+                                [=](error &err) mutable { set_error(err); });
                     }
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
@@ -2185,9 +2104,7 @@ void ShotBrowser::get_data_dntag(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
     const int project_id,
-    const std::string &code,
-    const int page,
-    const utility::JsonStore &prev_data) {
+    const std::string &code) {
 
     auto filter = R"(
     {
@@ -2211,9 +2128,7 @@ void ShotBrowser::get_data_dntag(
         "CustomEntity29",
         JsonStore(filter),
         DnTagFields,
-        std::vector<std::string>({"id"}),
-        page,
-        4999)
+        std::vector<std::string>({"id"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -2221,45 +2136,36 @@ void ShotBrowser::get_data_dntag(
                     if (not data.count("data"))
                         rp.deliver(make_error(xstudio_error::error, data.dump(2)));
                     else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
+                        auto cache_key = QueryEngine::cache_name(type, project_id);
 
-                        if (data.at("data").size() == 4999) {
-                            get_data_dntag(rp, type, project_id, code, page + 1, total);
-                        } else {
+                        engine().set_lookup(
+                            QueryEngine::cache_name(title_case(type), project_id),
+                            data.at("data"),
+                            engine().lookup());
+                        engine().set_cache(cache_key, data.at("data"));
 
-                            auto cache_key = QueryEngine::cache_name(type, project_id);
-
-                            engine().set_lookup(
-                                QueryEngine::cache_name(title_case(type), project_id),
-                                total,
-                                engine().lookup());
-                            engine().set_cache(cache_key, total);
-
-                            auto shot_id_ptr =
-                                nlohmann::json::json_pointer("/relationships/sg_link/data/id");
-                            auto shot_ptr =
-                                nlohmann::json::json_pointer("/relationships/sg_link/data");
-                            auto value_ptr =
-                                nlohmann::json::json_pointer("/attributes/sg_value");
-                            for (const auto &i : total) {
-                                if (not i.at(shot_ptr).is_null())
-                                    try {
-                                        auto shot_tag_key = QueryEngine::cache_name(
-                                            "ShotManifestTag", i.at(shot_id_ptr));
-                                        engine().set_cache(shot_tag_key, i.at(value_ptr));
-                                    } catch (const std::exception &err) {
-                                        spdlog::warn(
-                                            "{} {} {}",
-                                            __PRETTY_FUNCTION__,
-                                            err.what(),
-                                            i.dump(2));
-                                    }
-                            }
-
-                            rp.deliver(*engine().get_cache(cache_key));
+                        auto shot_id_ptr =
+                            nlohmann::json::json_pointer("/relationships/sg_link/data/id");
+                        auto shot_ptr =
+                            nlohmann::json::json_pointer("/relationships/sg_link/data");
+                        auto value_ptr =
+                            nlohmann::json::json_pointer("/attributes/sg_value");
+                        for (const auto &i : data.at("data")) {
+                            if (not i.at(shot_ptr).is_null())
+                                try {
+                                    auto shot_tag_key = QueryEngine::cache_name(
+                                        "ShotManifestTag", i.at(shot_id_ptr));
+                                    engine().set_cache(shot_tag_key, i.at(value_ptr));
+                                } catch (const std::exception &err) {
+                                    spdlog::warn(
+                                        "{} {} {}",
+                                        __PRETTY_FUNCTION__,
+                                        err.what(),
+                                        i.dump(2));
+                                }
                         }
+
+                        rp.deliver(*engine().get_cache(cache_key));
                     }
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());
@@ -2273,25 +2179,21 @@ void ShotBrowser::get_data_dntag(
 void ShotBrowser::get_data_episode(
     caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &type,
-    const int project_id,
-    const int page,
-    const JsonStore &prev_data) {
+    const int project_id) {
 
     // cache inflight request, this call is costly so make sure we don't run concurrent
     // instances of it
     static std::map<int, std::vector<caf::typed_response_promise<utility::JsonStore>>> inflight;
 
-    if (page == 1) {
-        if (not inflight.count(project_id))
-            inflight[project_id] =
-                std::vector<caf::typed_response_promise<utility::JsonStore>>({rp});
-        else {
-            inflight[project_id].push_back(rp);
-            if (inflight[project_id].size() > 1) {
-                // spdlog::warn("get_data_episode INFLIGHT.. {} {}", project_id,
-                // inflight[project_id].size());
-                return;
-            }
+    if (not inflight.count(project_id))
+        inflight[project_id] =
+            std::vector<caf::typed_response_promise<utility::JsonStore>>({rp});
+    else {
+        inflight[project_id].push_back(rp);
+        if (inflight[project_id].size() > 1) {
+            // spdlog::warn("get_data_episode INFLIGHT.. {} {}", project_id,
+            // inflight[project_id].size());
+            return;
         }
     }
 
@@ -2325,9 +2227,7 @@ void ShotBrowser::get_data_episode(
         "CustomEntity20",
         JsonStore(filter),
         EpisodeFields,
-        std::vector<std::string>({"code"}),
-        page,
-        4999)
+        std::vector<std::string>({"code"}))
         .request(shotgun_, infinite)
         .then(
             [=](const JsonStore &data) mutable {
@@ -2338,26 +2238,17 @@ void ShotBrowser::get_data_episode(
 
                         inflight[project_id].clear();
                     } else {
-                        auto total = prev_data;
-                        total.insert(
-                            total.end(), data.at("data").begin(), data.at("data").end());
+                        auto cache_key = QueryEngine::cache_name(type, project_id);
 
-                        if (data.at("data").size() == 4999) {
-                            get_data_episode(rp, type, project_id, page + 1, total);
-                        } else {
+                        engine().set_lookup(
+                            QueryEngine::cache_name("Episode", project_id),
+                            data.at("data"),
+                            engine().lookup());
+                        engine().set_cache(cache_key, data.at("data"));
 
-                            auto cache_key = QueryEngine::cache_name(type, project_id);
-
-                            engine().set_lookup(
-                                QueryEngine::cache_name("Episode", project_id),
-                                total,
-                                engine().lookup());
-                            engine().set_cache(cache_key, total);
-
-                            for (auto &i : inflight[project_id])
-                                i.deliver(*engine().get_cache(cache_key));
-                            inflight[project_id].clear();
-                        }
+                        for (auto &i : inflight[project_id])
+                            i.deliver(*engine().get_cache(cache_key));
+                        inflight[project_id].clear();
                     }
                 } catch (const std::exception &err) {
                     spdlog::warn("{} {}", __PRETTY_FUNCTION__, err.what());

@@ -69,7 +69,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
 
         [=](shotgun_link_atom, const std::string &link) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_link(link, rp); });
+            authenticate(rp, [=]() { request_link(rp, link); });
             return rp;
         },
 
@@ -79,7 +79,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const JsonStore &body) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
             authenticate(rp, [=]() {
-                update_entity(entity, record_id, body, std::vector<std::string>(), rp);
+                update_entity(rp, entity, record_id, body, std::vector<std::string>());
             });
             return rp;
         },
@@ -90,7 +90,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const JsonStore &body,
             const std::vector<std::string> &fields) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { update_entity(entity, record_id, body, fields, rp); });
+            authenticate(rp, [=]() { update_entity(rp, entity, record_id, body, fields); });
             return rp;
         },
 
@@ -98,7 +98,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &entity,
             const JsonStore &body) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { create_entity(entity, body, rp); });
+            authenticate(rp, [=]() { create_entity(rp, entity, body); });
             return rp;
         },
 
@@ -106,14 +106,14 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &entity,
             const int record_id) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { delete_entity(entity, record_id, rp); });
+            authenticate(rp, [=]() { delete_entity(rp, entity, record_id); });
             return rp;
         },
 
         [=](shotgun_entity_atom, const std::string &entity, const int record_id) {
             auto rp = make_response_promise<JsonStore>();
             authenticate(rp, [=]() {
-                request_entity(entity, record_id, std::vector<std::string>(), rp);
+                request_entity(rp, entity, record_id, std::vector<std::string>());
             });
             return rp;
         },
@@ -123,53 +123,22 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const int record_id,
             const std::vector<std::string> &fields) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_entity(entity, record_id, fields, rp); });
+            authenticate(rp, [=]() { request_entity(rp, entity, record_id, fields); });
             return rp;
         },
 
-        // [=](shotgun_entity_filter_atom, const std::string &entity) -> result<JsonStore> {
-        //     auto rp = make_response_promise<JsonStore>();
-        //     authenticate(rp, [=]() {
-        //         request_entity_filter(
-        //             entity,
-        //             JsonStore(),
-        //             std::vector<std::string>(),
-        //             std::vector<std::string>(),
-        //             1,
-        //             1000,
-        //             rp);
-        //     });
-        //     return rp;
-        // },
+        [=](shotgun_entity_filter_atom,
+            const std::string &entity,
+            const JsonStore &filter,
+            const std::vector<std::string> &fields,
+            const std::vector<std::string> &sort) -> result<JsonStore> {
+            auto rp = make_response_promise<JsonStore>();
+            authenticate(rp, [=]() {
+                request_entity_filter(rp, entity, filter, fields, sort);
+            });
+            return rp;
+        },
 
-        // [=](shotgun_entity_filter_atom,
-        //     const std::string &entity,
-        //     const JsonStore &filter) -> result<JsonStore> {
-        //     auto rp = make_response_promise<JsonStore>();
-        //     authenticate(rp, [=]() {
-        //         request_entity_filter(
-        //             entity,
-        //             filter,
-        //             std::vector<std::string>(),
-        //             std::vector<std::string>(),
-        //             1,
-        //             1000,
-        //             rp);
-        //     });
-        //     return rp;
-        // },
-
-        // [=](shotgun_entity_filter_atom,
-        //     const std::string &entity,
-        //     const JsonStore &filter,
-        //     const std::vector<std::string> &fields,
-        //     const std::vector<std::string> &sort) -> result<JsonStore> {
-        //     auto rp = make_response_promise<JsonStore>();
-        //     authenticate(rp, [=]() {
-        //         request_entity_filter(entity, filter, fields, sort, 1, 1000, rp);
-        //     });
-        //     return rp;
-        // },
 
         [=](shotgun_entity_filter_atom,
             const std::string &entity,
@@ -180,22 +149,22 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const int page_size) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
             authenticate(rp, [=]() {
-                request_entity_filter(entity, filter, fields, sort, page, page_size, rp);
+                request_entity_filter(rp, entity, filter, fields, sort, page, page_size);
             });
             return rp;
         },
 
-        // [=](shotgun_entity_search_atom,
-        //     const std::string &entity,
-        //     const JsonStore &conditions,
-        //     const std::vector<std::string> &fields) {
-        //     auto rp = make_response_promise<JsonStore>();
-        //     authenticate(rp, [=]() {
-        //         request_entity_search(
-        //             entity, conditions, fields, std::vector<std::string>(), 1, 1000, rp);
-        //     });
-        //     return rp;
-        // },
+        [=](shotgun_entity_search_atom,
+            const std::string &entity,
+            const JsonStore &conditions,
+            const std::vector<std::string> &fields,
+            const std::vector<std::string> &sort) -> result<JsonStore> {
+            auto rp = make_response_promise<JsonStore>();
+            authenticate(rp, [=]() {
+                request_entity_search(rp, entity, conditions, fields, sort);
+            });
+            return rp;
+        },
 
         [=](shotgun_entity_search_atom,
             const std::string &entity,
@@ -206,7 +175,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const int page_size) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
             authenticate(rp, [=]() {
-                request_entity_search(entity, conditions, fields, sort, page, page_size, rp);
+                request_entity_search(rp, entity, conditions, fields, sort, page, page_size);
             });
             return rp;
         },
@@ -243,13 +212,12 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             jfilter["conditions"][1][2]["id"] = project_id;
             authenticate(rp, [=]() {
                 request_entity_search(
+                    rp,
                     "groups",
                     jfilter,
                     std::vector<std::string>({"code", "id"}),
-                    std::vector<std::string>({"code"}),
-                    1,
-                    4999,
-                    rp);
+                    std::vector<std::string>({"code"})
+                );
             });
 
             return rp;
@@ -265,13 +233,12 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
 
             authenticate(rp, [=]() {
                 request_entity_search(
+                    rp,
                     "projects",
                     JsonStore(static_cast<nlohmann::json>(filter)),
                     fields,
-                    sort,
-                    1,
-                    4999,
-                    rp);
+                    sort
+                );
             });
             return rp;
         },
@@ -284,45 +251,44 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
 
             authenticate(rp, [=]() {
                 request_entity_search(
+                    rp,
                     "projects",
                     JsonStore(static_cast<nlohmann::json>(filter)),
                     std::vector<std::string>({"name"}),
-                    std::vector<std::string>({"name"}),
-                    1,
-                    4999,
-                    rp);
+                    std::vector<std::string>({"name"})
+                );
             });
             return rp;
         },
 
         [=](shotgun_refresh_token_atom) -> result<std::pair<std::string, std::string>> {
             auto rp = make_response_promise<std::pair<std::string, std::string>>();
-            refresh_token(true, rp);
+            refresh_token(rp, true);
             return rp;
         },
 
         [=](shotgun_refresh_token_atom,
             bool force) -> result<std::pair<std::string, std::string>> {
             auto rp = make_response_promise<std::pair<std::string, std::string>>();
-            refresh_token(force, rp);
+            refresh_token(rp, force);
             return rp;
         },
 
         [=](shotgun_schema_atom) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema(-1, rp); });
+            authenticate(rp, [=]() { request_schema(rp, -1); });
             return rp;
         },
 
         [=](shotgun_schema_atom, const int id) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema(id, rp); });
+            authenticate(rp, [=]() { request_schema(rp, id); });
             return rp;
         },
 
         [=](shotgun_schema_entity_atom, const std::string &entity) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema_entity(entity, -1, rp); });
+            authenticate(rp, [=]() { request_schema_entity(rp, entity, -1); });
             return rp;
         },
 
@@ -330,13 +296,13 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &entity,
             const int id) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema_entity(entity, id, rp); });
+            authenticate(rp, [=]() { request_schema_entity(rp, entity, id); });
             return rp;
         },
 
         [=](shotgun_schema_entity_fields_atom, const std::string &entity) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema_entity_fields(entity, "", -1, rp); });
+            authenticate(rp, [=]() { request_schema_entity_fields(rp, entity, "", -1); });
             return rp;
         },
 
@@ -344,7 +310,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &entity,
             const std::string &field) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema_entity_fields(entity, field, -1, rp); });
+            authenticate(rp, [=]() { request_schema_entity_fields(rp, entity, field, -1); });
             return rp;
         },
 
@@ -352,7 +318,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &entity,
             const int id) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema_entity_fields(entity, "", id, rp); });
+            authenticate(rp, [=]() { request_schema_entity_fields(rp, entity, "", id); });
             return rp;
         },
 
@@ -361,7 +327,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &field,
             const int id) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_schema_entity_fields(entity, field, id, rp); });
+            authenticate(rp, [=]() { request_schema_entity_fields(rp, entity, field, id); });
             return rp;
         },
 
@@ -369,7 +335,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &text,
             const JsonStore &conditions) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            authenticate(rp, [=]() { request_text_search(text, conditions, 1, 49, rp); });
+            authenticate(rp, [=]() { request_text_search(rp, text, conditions); });
             return rp;
         },
 
@@ -380,7 +346,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const int page_size) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
             authenticate(
-                rp, [=]() { request_text_search(text, conditions, page, page_size, rp); });
+                rp, [=]() { request_text_search(rp, text, conditions, page, page_size); });
             return rp;
         },
 
@@ -391,7 +357,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &field,
             const std::string &name) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            upload_start(entity, record_id, field, name, rp);
+            upload_start(rp, entity, record_id, field, name);
             return rp;
         },
 
@@ -401,7 +367,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &content_type,
             const std::vector<std::byte> &data) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            upload_transfer(url, content_type, data, rp);
+            upload_transfer(rp, url, content_type, data);
             return rp;
         },
 
@@ -410,7 +376,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &path,
             const JsonStore &info) -> result<JsonStore> {
             auto rp = make_response_promise<JsonStore>();
-            upload_finish(path, info, rp);
+            upload_finish(rp, path, info);
             return rp;
         },
 
@@ -423,7 +389,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const std::string &content_type) -> result<bool> {
             // request upload url.
             auto rp = make_response_promise<bool>();
-            upload(entity, record_id, field, name, data, content_type, rp);
+            upload(rp, entity, record_id, field, name, data, content_type);
             return rp;
         },
 
@@ -432,7 +398,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const int id,
             const std::string &property) -> result<std::string> {
             auto rp = make_response_promise<std::string>();
-            authenticate(rp, [=]() { request_attachment(entity, id, property, rp); });
+            authenticate(rp, [=]() { request_attachment(rp, entity, id, property); });
             return rp;
         },
 
@@ -441,7 +407,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const int record_id,
             const bool thumbnail) -> result<std::string> {
             auto rp = make_response_promise<std::string>();
-            authenticate(rp, [=]() { request_image(entity, record_id, thumbnail, rp); });
+            authenticate(rp, [=]() { request_image(rp, entity, record_id, thumbnail); });
             return rp;
         },
 
@@ -452,7 +418,7 @@ ShotgunClientActor::ShotgunClientActor(caf::actor_config &cfg,
             const bool as_buffer) -> result<thumbnail::ThumbnailBufferPtr> {
             auto rp = make_response_promise<thumbnail::ThumbnailBufferPtr>();
             authenticate(rp, [=]() {
-                request_image_buffer(entity, record_id, thumbnail, as_buffer, rp);
+                request_image_buffer(rp, entity, record_id, thumbnail, as_buffer);
             });
             return rp;
         });
@@ -576,7 +542,7 @@ void ShotgunClientActor::acquire_token(
 }
 
 void ShotgunClientActor::refresh_token(
-    const bool force, caf::typed_response_promise<std::pair<std::string, std::string>> rp) {
+    caf::typed_response_promise<std::pair<std::string, std::string>> rp, const bool force) {
     // check we need one..
     if (not base_.token().empty() and not force and
         base_.token_lifetime() > std::chrono::seconds(30)) {
@@ -617,10 +583,10 @@ void ShotgunClientActor::refresh_token(
 }
 
 void ShotgunClientActor::request_image(
+    caf::typed_response_promise<std::string> rp,
     const std::string &entity,
     const int record_id,
-    const bool thumbnail,
-    caf::typed_response_promise<std::string> rp) {
+    const bool thumbnail) {
 
     mail(
         http_get_atom_v,
@@ -640,8 +606,8 @@ void ShotgunClientActor::request_image(
 
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            request_image(entity, record_id, thumbnail, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_image(rp, entity, record_id, thumbnail);
                         })) {
                         // missing thumbnail
                         rp.deliver(make_error(sce::response_error, response.body));
@@ -659,10 +625,10 @@ void ShotgunClientActor::request_image(
 }
 
 void ShotgunClientActor::request_attachment(
+    caf::typed_response_promise<std::string> rp,
     const std::string &entity,
     const int record_id,
-    const std::string &property,
-    caf::typed_response_promise<std::string> rp) {
+    const std::string &property) {
 
     std::string path;
 
@@ -682,8 +648,8 @@ void ShotgunClientActor::request_attachment(
 
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            request_attachment(entity, record_id, property, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_attachment(rp, entity, record_id, property);
                         })) {
                         // missing thumbnail
                         rp.deliver(make_error(sce::response_error, response.body));
@@ -701,17 +667,18 @@ void ShotgunClientActor::request_attachment(
 }
 
 void ShotgunClientActor::request_text_search(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &text,
     const utility::JsonStore &conditions,
     const int page,
     const int page_size,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    std::shared_ptr<std::vector<nlohmann::json>> results) {
 
-    auto jsn              = R"({"page":{},"entity_types":{}})"_json;
-    jsn["text"]           = text;
-    jsn["page"]["size"]   = page_size;
-    jsn["page"]["number"] = page;
-    jsn["entity_types"]   = conditions;
+    auto search              = R"({"page":{},"entity_types":{}})"_json;
+    search["text"]           = text;
+    search["page"]["size"]   = page_size == -1 or page_size > MAXIMUM_PAGE_SIZE ? MAXIMUM_PAGE_SIZE : page_size;
+    search["page"]["number"] = page;
+    search["entity_types"]   = conditions;
 
     // requires authentication..
     mail(
@@ -719,17 +686,47 @@ void ShotgunClientActor::request_text_search(
         base_.scheme_host_port(),
         std::string("/api/v1/entity/_text_search"),
         base_.get_auth_headers(),
-        jsn.dump(),
+        search.dump(),
         base_.content_type_hash())
         .request(http_, infinite)
         .then(
             [=](const httplib::Response &response) mutable {
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            request_text_search(text, conditions, page, page_size, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_text_search(rp, text, conditions, page, page_size, results);
                         })) {
-                        rp.deliver(JsonStore(std::move(jsn)));
+
+                        // we have results.. check count to see if we're done..
+                        if(results->empty() and page_size != -1 and page_size <= MAXIMUM_PAGE_SIZE)
+                            rp.deliver(JsonStore(std::move(jsn)));
+                        else {
+                            // otherwise we're in batchmode..
+                            // get row count..
+                            auto row_count = jsn.at("data").size();
+
+                            results->emplace_back(jsn);
+
+                            // get more
+                            if(row_count == MAXIMUM_PAGE_SIZE)
+                                request_text_search(rp, text, conditions, page + 1, page_size == -1 ? -1 : page_size - row_count , results);
+                            else {
+                                // concat results..
+                                auto result = JsonStore();
+                                for(const auto &i : *results) {
+                                    if(result.is_null())
+                                        result = JsonStore(i);
+                                    else
+                                        result.at("data").insert(
+                                            result.at("data").end(),
+                                            i.at("data").begin(),
+                                            i.at("data").end()
+                                        );
+                                }
+
+                                rp.deliver(std::move(result));
+                            }
+                        }
                     }
                 } catch (const std::exception &err) {
                     rp.deliver(make_error(sce::response_error, err.what()));
@@ -739,10 +736,10 @@ void ShotgunClientActor::request_text_search(
 }
 
 void ShotgunClientActor::request_schema_entity_fields(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
     const std::string &field,
-    const int id,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const int id) {
 
     httplib::Params params;
     if (id != -1)
@@ -759,8 +756,8 @@ void ShotgunClientActor::request_schema_entity_fields(
             [=](const httplib::Response &response) mutable {
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            request_schema_entity_fields(entity, field, id, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_schema_entity_fields(rp, entity, field, id);
                         })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
@@ -772,21 +769,20 @@ void ShotgunClientActor::request_schema_entity_fields(
 }
 
 void ShotgunClientActor::request_entity_filter(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
     const JsonStore &filter,
     const std::vector<std::string> &fields,
     const std::vector<std::string> &sort,
     const int page,
     const int page_size,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    std::shared_ptr<std::vector<nlohmann::json>> results) {
 
     try {
         httplib::Params params;
 
-        if (page) {
-            params.insert(std::make_pair("number", std::to_string(page)));
-            params.insert(std::make_pair("size", std::to_string(page_size)));
-        }
+        params.insert(std::make_pair("number", std::to_string(page)));
+        params.insert(std::make_pair("size", std::to_string(page_size == -1 or page_size > MAXIMUM_PAGE_SIZE ? MAXIMUM_PAGE_SIZE : page_size)));
 
         if (fields.empty()) {
             params.insert(std::make_pair("fields", "*"));
@@ -828,13 +824,42 @@ void ShotgunClientActor::request_entity_filter(
             .request(http_, infinite)
             .then(
                 [=](const httplib::Response &response) mutable {
-                    try {
-                        auto jsn = nlohmann::json::parse(response.body);
-                        if (not check_failed_authenticate(jsn, rp, [=]() {
-                                request_entity_filter(
-                                    entity, filter, fields, sort, page, page_size, rp);
-                            })) {
-                            rp.deliver(JsonStore(std::move(jsn)));
+
+                try {
+                    auto jsn = nlohmann::json::parse(response.body);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_entity_filter(rp, entity, filter, fields, sort, page, page_size, results);
+                        })) {
+                            // we have results.. check count to see if we're done..
+                            if(results->empty() and page_size != -1 and page_size <= MAXIMUM_PAGE_SIZE)
+                                rp.deliver(JsonStore(std::move(jsn)));
+                            else {
+                                // otherwise we're in batchmode..
+                                // get row count..
+                                auto row_count = jsn.at("data").size();
+
+                                results->emplace_back(jsn);
+
+                                // get more
+                                if(row_count == MAXIMUM_PAGE_SIZE)
+                                    request_entity_filter(rp, entity, filter, fields, sort, page + 1, page_size == -1 ? -1 : page_size - row_count , results);
+                                else {
+                                    // concat results..
+                                    auto result = JsonStore();
+                                    for(const auto &i : *results) {
+                                        if(result.is_null())
+                                            result = JsonStore(i);
+                                        else
+                                            result.at("data").insert(
+                                                result.at("data").end(),
+                                                i.at("data").begin(),
+                                                i.at("data").end()
+                                            );
+                                    }
+
+                                    rp.deliver(std::move(result));
+                                }
+                            }
                         }
                     } catch (const std::exception &err) {
                         rp.deliver(make_error(sce::response_error, err.what() + response.body));
@@ -847,10 +872,10 @@ void ShotgunClientActor::request_entity_filter(
 }
 
 void ShotgunClientActor::request_entity(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
     const int record_id,
-    const std::vector<std::string> &fields,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const std::vector<std::string> &fields) {
 
     mail(
         http_get_atom_v,
@@ -863,8 +888,8 @@ void ShotgunClientActor::request_entity(
             [=](const httplib::Response &response) mutable {
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            request_entity(entity, record_id, fields, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_entity(rp, entity, record_id, fields);
                         })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
@@ -876,21 +901,22 @@ void ShotgunClientActor::request_entity(
 }
 
 void ShotgunClientActor::request_entity_search(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
     const JsonStore &conditions,
     const std::vector<std::string> &fields,
     const std::vector<std::string> &sort,
     const int page,
     const int page_size,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    std::shared_ptr<std::vector<nlohmann::json>> results) {
 
-    auto jsn              = R"({"page":{}})"_json;
-    jsn["page"]["size"]   = page_size;
-    jsn["page"]["number"] = page;
-    jsn["fields"]         = fields;
+    auto search              = R"({"page":{}})"_json;
+    search["page"]["size"]   = page_size == -1 or page_size > MAXIMUM_PAGE_SIZE ? MAXIMUM_PAGE_SIZE : page_size;
+    search["page"]["number"] = page;
+    search["fields"]         = fields;
     if (not sort.empty())
-        jsn["sort"] = sort;
-    jsn["filters"] = conditions;
+        search["sort"] = sort;
+    search["filters"] = conditions;
 
     // requires authentication..
     mail(
@@ -898,21 +924,48 @@ void ShotgunClientActor::request_entity_search(
         base_.scheme_host_port(),
         std::string("/api/v1/entity/" + entity + "/_search"),
         base_.get_auth_headers(),
-        jsn.dump(),
+        search.dump(),
         base_.content_type_hash())
         .request(http_, infinite)
         .then(
             [=](const httplib::Response &response) mutable {
                 try {
-                    // validate / authentication error.
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            request_entity_search(
-                                entity, conditions, fields, sort, page, page_size, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            request_entity_search(rp, entity, conditions, fields, sort, page, page_size, results);
                         })) {
-                        rp.deliver(JsonStore(std::move(jsn)));
-                    }
 
+                        // we have results.. check count to see if we're done..
+                        if(results->empty() and page_size != -1 and page_size <= MAXIMUM_PAGE_SIZE)
+                            rp.deliver(JsonStore(std::move(jsn)));
+                        else {
+                            // otherwise we're in batchmode..
+                            // get row count..
+                            auto row_count = jsn.at("data").size();
+
+                            results->emplace_back(jsn);
+
+                            // get more
+                            if(row_count == MAXIMUM_PAGE_SIZE)
+                                request_entity_search(rp, entity, conditions, fields, sort, page + 1, page_size == -1 ? -1 : page_size - row_count , results);
+                            else {
+                                // concat results..
+                                auto result = JsonStore();
+                                for(const auto &i : *results) {
+                                    if(result.is_null())
+                                        result = JsonStore(i);
+                                    else
+                                        result.at("data").insert(
+                                            result.at("data").end(),
+                                            i.at("data").begin(),
+                                            i.at("data").end()
+                                        );
+                                }
+
+                                rp.deliver(std::move(result));
+                            }
+                        }
+                    }
                 } catch (const std::exception &err) {
                     rp.deliver(make_error(sce::response_error, err.what()));
                 }
@@ -921,9 +974,9 @@ void ShotgunClientActor::request_entity_search(
 }
 
 void ShotgunClientActor::request_schema_entity(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
-    const int id,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const int id) {
 
     httplib::Params params;
     if (id != -1)
@@ -942,7 +995,7 @@ void ShotgunClientActor::request_schema_entity(
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
                     if (not check_failed_authenticate(
-                            jsn, rp, [=]() { request_schema_entity(entity, id, rp); })) {
+                            rp, jsn, [=]() { request_schema_entity(rp, entity, id); })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
                 } catch (const std::exception &err) {
@@ -953,7 +1006,8 @@ void ShotgunClientActor::request_schema_entity(
 }
 
 void ShotgunClientActor::request_schema(
-    const int id, caf::typed_response_promise<utility::JsonStore> rp) {
+    caf::typed_response_promise<utility::JsonStore> rp,
+    const int id) {
 
     // requires authentication..
     // spdlog::warn("shotgun_schema_atom");
@@ -973,7 +1027,7 @@ void ShotgunClientActor::request_schema(
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
                     if (not check_failed_authenticate(
-                            jsn, rp, [=]() { request_schema(id, rp); })) {
+                            rp, jsn, [=]() { request_schema(rp, id); })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
                 } catch (const std::exception &err) {
@@ -984,7 +1038,8 @@ void ShotgunClientActor::request_schema(
 }
 
 void ShotgunClientActor::request_link(
-    const std::string &link, caf::typed_response_promise<utility::JsonStore> rp) {
+    caf::typed_response_promise<utility::JsonStore> rp,
+    const std::string &link) {
     // spdlog::warn("shotgun_link_atom");
     mail(http_get_atom_v, base_.scheme_host_port(), link, base_.get_auth_headers())
         .request(http_, infinite)
@@ -993,7 +1048,7 @@ void ShotgunClientActor::request_link(
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
                     if (not check_failed_authenticate(
-                            jsn, rp, [=]() { request_link(link, rp); })) {
+                            rp, jsn, [=]() { request_link(rp, link); })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
                 } catch (const std::exception &err) {
@@ -1004,11 +1059,11 @@ void ShotgunClientActor::request_link(
 }
 
 void ShotgunClientActor::update_entity(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
     const int record_id,
     const JsonStore &body,
-    const std::vector<std::string> &fields,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const std::vector<std::string> &fields) {
 
     mail(
         http_put_atom_v,
@@ -1024,8 +1079,8 @@ void ShotgunClientActor::update_entity(
             [=](const httplib::Response &response) mutable {
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            update_entity(entity, record_id, body, fields, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            update_entity(rp, entity, record_id, body, fields);
                         })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
@@ -1037,9 +1092,9 @@ void ShotgunClientActor::update_entity(
 }
 
 void ShotgunClientActor::delete_entity(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
-    const int record_id,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const int record_id) {
     mail(
         http_delete_atom_v,
         base_.scheme_host_port(),
@@ -1056,7 +1111,7 @@ void ShotgunClientActor::delete_entity(
                     else {
                         auto jsn = nlohmann::json::parse(response.body);
                         if (not check_failed_authenticate(
-                                jsn, rp, [=]() { delete_entity(entity, record_id, rp); })) {
+                                rp, jsn, [=]() { delete_entity(rp, entity, record_id); })) {
                             rp.deliver(JsonStore(std::move(jsn)));
                         }
                     }
@@ -1068,9 +1123,9 @@ void ShotgunClientActor::delete_entity(
 }
 
 void ShotgunClientActor::create_entity(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
-    const JsonStore &body,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const JsonStore &body) {
     mail(
         http_post_atom_v,
         base_.scheme_host_port(),
@@ -1084,7 +1139,7 @@ void ShotgunClientActor::create_entity(
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
                     if (not check_failed_authenticate(
-                            jsn, rp, [=]() { create_entity(entity, body, rp); })) {
+                            rp, jsn, [=]() { create_entity(rp, entity, body); })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
                 } catch (const std::exception &err) {
@@ -1123,7 +1178,7 @@ void ShotgunClientActor::request_preference(
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
                     if (not check_failed_authenticate(
-                            jsn, rp, [=]() { request_preference(rp); })) {
+                            rp, jsn, [=]() { request_preference(rp); })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
                 } catch (const std::exception &err) {
@@ -1134,11 +1189,11 @@ void ShotgunClientActor::request_preference(
 }
 
 void ShotgunClientActor::upload_start(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &entity,
     const int record_id,
     const std::string &field,
-    const std::string &name,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const std::string &name) {
     httplib::Params params({{"filename", name}});
     auto url = std::string(fmt::format("/api/v1/entity/{}/{}/", entity, record_id));
     if (not field.empty())
@@ -1151,8 +1206,8 @@ void ShotgunClientActor::upload_start(
             [=](const httplib::Response &response) mutable {
                 try {
                     auto jsn = nlohmann::json::parse(response.body);
-                    if (not check_failed_authenticate(jsn, rp, [=]() {
-                            upload_start(entity, record_id, field, name, rp);
+                    if (not check_failed_authenticate(rp, jsn, [=]() {
+                            upload_start(rp, entity, record_id, field, name);
                         })) {
                         rp.deliver(JsonStore(std::move(jsn)));
                     }
@@ -1169,10 +1224,10 @@ void ShotgunClientActor::upload_start(
 
 
 void ShotgunClientActor::upload_transfer(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &_url,
     const std::string &content_type,
-    const std::vector<std::byte> &data,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const std::vector<std::byte> &data) {
 
     // substitute our url for what xstudio suggests,
     static std::regex re(R"(^.+?/api/)");
@@ -1212,9 +1267,9 @@ void ShotgunClientActor::upload_transfer(
     }
 }
 void ShotgunClientActor::upload_finish(
+    caf::typed_response_promise<utility::JsonStore> rp,
     const std::string &path,
-    const JsonStore &info,
-    caf::typed_response_promise<utility::JsonStore> rp) {
+    const JsonStore &info) {
     mail(
         http_post_atom_v,
         base_.scheme_host_port(),
@@ -1246,13 +1301,13 @@ void ShotgunClientActor::upload_finish(
 }
 
 void ShotgunClientActor::upload(
+    caf::typed_response_promise<bool> rp,
     const std::string &entity,
     const int record_id,
     const std::string &field,
     const std::string &name,
     const std::vector<std::byte> &data,
-    const std::string &content_type,
-    caf::typed_response_promise<bool> rp) {
+    const std::string &content_type) {
     mail(shotgun_upload_atom_v, entity, record_id, field, name)
         .request(caf::actor_cast<caf::actor>(this), infinite)
         .then(
@@ -1297,11 +1352,11 @@ void ShotgunClientActor::upload(
 }
 
 void ShotgunClientActor::request_image_buffer(
+    caf::typed_response_promise<thumbnail::ThumbnailBufferPtr> rp,
     const std::string &entity,
     const int record_id,
     const bool thumbnail,
-    const bool as_buffer,
-    caf::typed_response_promise<thumbnail::ThumbnailBufferPtr> rp) {
+    const bool as_buffer) {
     mail(shotgun_image_atom_v, entity, record_id, thumbnail)
         .request(actor_cast<caf::actor>(this), infinite)
         .then(

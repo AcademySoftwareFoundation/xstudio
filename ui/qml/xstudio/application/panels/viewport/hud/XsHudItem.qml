@@ -8,6 +8,7 @@ Item {
     height: dynamic_widget ? dynamic_widget.height : 0
 
     property var dynamic_widget
+    property var horizAlign: Qt.AlignCenter
 
     // Each HUD item is provided via a backend Attribute - the attributes
     // provide 'qml_code' role data that contains the actual QML for the

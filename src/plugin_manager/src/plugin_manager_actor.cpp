@@ -145,7 +145,7 @@ PluginManagerActor::PluginManagerActor(caf::actor_config &cfg) : caf::event_base
         },
 
         // helper for dealing with Media sources back population's
-        [=](data_source::use_data_atom,
+        [=](media_hook::gather_media_sources_atom,
             const caf::actor &media,
             const FrameRate &media_rate) -> result<UuidActorVector> {
             // send to resident enabled datasource plugins
@@ -163,7 +163,7 @@ PluginManagerActor::PluginManagerActor(caf::actor_config &cfg) : caf::event_base
             auto rp = make_response_promise<UuidActorVector>();
 
             fan_out_request<policy::select_all>(
-                actors, infinite, data_source::use_data_atom_v, media, media_rate)
+                actors, infinite, media_hook::gather_media_sources_atom_v, media, media_rate)
                 .then(
                     [=](const std::vector<UuidActorVector> results) mutable {
                         auto result = UuidActorVector();

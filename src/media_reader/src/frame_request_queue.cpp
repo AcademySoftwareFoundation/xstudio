@@ -29,7 +29,7 @@ void FrameRequestQueue::add_frame_request(
     if (!matches_existing_request) {
 
         queue_.emplace_back(new FrameRequest(
-            std::shared_ptr<const media::AVFrameID>(new media::AVFrameID(frame_info)),
+            media::AVFrameIDPtr(new media::AVFrameID(frame_info)),
             required_by,
             requesting_playhead_uuid));
     }
@@ -46,7 +46,7 @@ void FrameRequestQueue::add_frame_requests(
     const utility::Uuid &requesting_playhead_uuid) {
 
     for (const auto &p : frames_info) {
-        const std::shared_ptr<const media::AVFrameID> &frame_info = (p.second);
+        const media::AVFrameIDPtr &frame_info = (p.second);
         const utility::time_point &when_we_want_it                = p.first;
         queue_.emplace_back(
             new FrameRequest(frame_info, when_we_want_it, requesting_playhead_uuid));

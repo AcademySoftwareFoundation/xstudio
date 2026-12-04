@@ -94,6 +94,7 @@ class OnScreenVersionName(HUDPlugin):
             "Index of MediaList Column to Show",
             3, # default index
             {
+                "type": "IntegerValue",
                 "integer_min": 0,
                 "integer_max": 10
             },
@@ -118,6 +119,7 @@ class OnScreenVersionName(HUDPlugin):
         self.add_hud_settings_attribute(self.auto_hide)
         self.add_hud_settings_attribute(self.show_parent)
         self.add_hud_settings_attribute(self.font_colour)
+        self.add_hud_settings_attribute(self.index_into_data)
 
         # here we provide the QML code to instance the item that will draw
         # the overlay graphics
@@ -149,7 +151,7 @@ class OnScreenVersionName(HUDPlugin):
             # of the Media List Panel in the xSTUDIO UI (the columns are fully
             # user-configurable, by the way)
             if idx < len(media_item.display_info):
-                content += media_item.display_info[idx]
+                content += str(media_item.display_info[idx])
 
         return content
 

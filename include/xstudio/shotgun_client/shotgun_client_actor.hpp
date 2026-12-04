@@ -45,7 +45,7 @@ class ShotgunClientActor : public caf::event_based_actor {
 
     template <typename T>
     bool check_failed_authenticate(
-        const utility::JsonStore &jsn, T rp, std::function<void()> lambda) {
+        T rp, const utility::JsonStore &jsn, std::function<void()> lambda) {
         const static auto path = nlohmann::json::json_pointer("/errors/0/status");
         auto result            = false;
         try {
@@ -76,123 +76,127 @@ class ShotgunClientActor : public caf::event_based_actor {
     void acquire_token(caf::typed_response_promise<std::pair<std::string, std::string>> rp);
 
     void request_image(
+        caf::typed_response_promise<std::string> rp,
         const std::string &entity,
         const int record_id,
-        const bool thumbnail,
-        caf::typed_response_promise<std::string> rp);
+        const bool thumbnail);
 
     void request_attachment(
+        caf::typed_response_promise<std::string> rp,
         const std::string &entity,
         const int record_id,
-        const std::string &property,
-        caf::typed_response_promise<std::string> rp);
+        const std::string &property);
 
     void request_text_search(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &text,
         const utility::JsonStore &conditions,
-        const int page,
-        const int page_size,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const int page=1,
+        const int page_size=-1,
+        std::shared_ptr<std::vector<nlohmann::json>> results=std::make_shared<std::vector<nlohmann::json>>());
 
     void request_schema_entity_fields(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
         const std::string &field,
-        const int id,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const int id);
 
     void request_entity_filter(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
         const utility::JsonStore &filter,
         const std::vector<std::string> &fields,
         const std::vector<std::string> &sort,
-        const int page,
-        const int page_size,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const int page=1,
+        const int page_size=-1,
+        std::shared_ptr<std::vector<nlohmann::json>> results=std::make_shared<std::vector<nlohmann::json>>());
 
     void request_entity(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
         const int record_id,
-        const std::vector<std::string> &fields,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const std::vector<std::string> &fields);
 
     void request_entity_search(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
         const utility::JsonStore &conditions,
         const std::vector<std::string> &fields,
         const std::vector<std::string> &sort,
-        const int page,
-        const int page_size,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const int page=1,
+        const int page_size=-1,
+        std::shared_ptr<std::vector<nlohmann::json>> results=std::make_shared<std::vector<nlohmann::json>>());
 
     void request_schema_entity(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
-        const int record_id,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const int record_id);
 
     void
-    request_schema(const int record_id, caf::typed_response_promise<utility::JsonStore> rp);
+    request_schema(caf::typed_response_promise<utility::JsonStore> rp, const int record_id);
 
     void
-    request_link(const std::string &link, caf::typed_response_promise<utility::JsonStore> rp);
+    request_link(caf::typed_response_promise<utility::JsonStore> rp, const std::string &link);
 
     void update_entity(
+         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
         const int record_id,
         const utility::JsonStore &body,
-        const std::vector<std::string> &fields,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const std::vector<std::string> &fields);
 
     void delete_entity(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
-        const int record_id,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const int record_id);
 
     void create_entity(
+         caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
-        const utility::JsonStore &body,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const utility::JsonStore &body);
 
     void request_info(caf::typed_response_promise<utility::JsonStore> rp);
 
     void request_preference(caf::typed_response_promise<utility::JsonStore> rp);
 
     void upload(
+        caf::typed_response_promise<bool> rp,
         const std::string &entity,
         const int record_id,
         const std::string &field,
         const std::string &name,
         const std::vector<std::byte> &data,
-        const std::string &content_type,
-        caf::typed_response_promise<bool> rp);
+        const std::string &content_type);
 
     void upload_start(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &entity,
         const int record_id,
         const std::string &field,
-        const std::string &name,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const std::string &name);
 
     void upload_transfer(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &url,
         const std::string &content_type,
-        const std::vector<std::byte> &data,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const std::vector<std::byte> &data);
 
     void upload_finish(
+        caf::typed_response_promise<utility::JsonStore> rp,
         const std::string &path,
-        const utility::JsonStore &info,
-        caf::typed_response_promise<utility::JsonStore> rp);
+        const utility::JsonStore &info);
 
 
     void refresh_token(
-        const bool force, caf::typed_response_promise<std::pair<std::string, std::string>> rp);
+        caf::typed_response_promise<std::pair<std::string, std::string>> rp,
+        const bool force);
 
     void request_image_buffer(
+        caf::typed_response_promise<thumbnail::ThumbnailBufferPtr> rp,
         const std::string &entity,
         const int record_id,
         const bool thumbnail,
-        const bool as_buffer,
-        caf::typed_response_promise<thumbnail::ThumbnailBufferPtr> rp);
+        const bool as_buffer);
 
   private:
     std::queue<caf::typed_response_promise<std::pair<std::string, std::string>>>

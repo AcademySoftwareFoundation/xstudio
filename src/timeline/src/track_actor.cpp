@@ -1251,11 +1251,13 @@ void TrackActor::move_items(
     const int count,
     const int dst_index,
     const bool add_gap,
-    const bool replace_with_gap) {
+    const bool replace_with_gap,
+    const bool in_place) {
 
     // this has to deal with gap removal / consolidation
+    // in_place means the items already sit at dst_index, so there is nothing to splice.
 
-    if (dst_index == src_index or not count)
+    if ((dst_index == src_index and not in_place) or not count)
         rp.deliver(make_error(xstudio_error::error, "Invalid Move"));
     else {
         auto sit = std::next(base_.item().begin(), src_index);
@@ -1275,11 +1277,13 @@ void TrackActor::move_items(
         }
 
         // move done.
-        auto changes = base_.item().splice(dit, base_.item().children(), sit, eit);
+        auto changes = JsonStore(R"([])"_json);
+        if (not in_place)
+            changes = base_.item().splice(dit, base_.item().children(), sit, eit);
 
         // deal with gaps..
         auto index = src_index;
-        if (dst_index < src_index)
+        if (dst_index < src_index or in_place)
             index += count;
 
         if (index < static_cast<int>(base_.item().size())) {
@@ -1626,21 +1630,32 @@ void TrackActor::move_items_at_frame(
                             if (dest_frame < frame) {
                                 move_from_frame -= duration;
                             }
+
+                            // the erase doesn't touch the source, remember it so we can
+                            // check it's still there afterwards.
+                            auto src_uuid  = start->first->uuid();
+                            auto src_count = static_cast<int>(
+                                (end ? std::distance(base_.item().cbegin(), end->first)
+                                     : base_.item().size()) -
+                                std::distance(base_.item().cbegin(), start->first));
+
                             // spdlog::warn("ERASE {} {}", dest_frame, duration);
 
                             // replace source with gap ?
                             mail(erase_item_at_frame_atom_v, dest_frame, duration, false, false)
                                 .request(caf::actor_cast<caf::actor>(this), infinite)
                                 .then(
-                                    [=](const JsonStore &) mutable {
-                                        move_items_at_frame(
+                                    [=](const JsonStore &erase_changes) mutable {
+                                        move_erased_items_at_frame(
                                             rp,
                                             move_from_frame,
                                             duration,
                                             move_to_frame,
-                                            true,
+                                            src_uuid,
+                                            src_count,
                                             add_gap,
-                                            replace_with_gap);
+                                            replace_with_gap,
+                                            erase_changes);
                                     },
                                     [=](error &err) mutable { rp.deliver(std::move(err)); });
                         }
@@ -1649,6 +1664,52 @@ void TrackActor::move_items_at_frame(
             }
         }
     }
+}
+
+// the destination has just been erased, everything was split on the way in so the source and
+// destination are already row aligned. Finish the move by splicing rows, we must not go back
+// through move_items_at_frame as the track has shrunk, and any clips between destination and
+// source would be mistaken for a self overlap and replaced with a gap.
+void TrackActor::move_erased_items_at_frame(
+    caf::typed_response_promise<JsonStore> rp,
+    const int frame,
+    const int duration,
+    const int dest_frame,
+    const Uuid &src_uuid,
+    const int src_count,
+    const bool add_gap,
+    const bool replace_with_gap,
+    const JsonStore &erase_changes) {
+
+    auto start = base_.item().item_at_frame(frame);
+    auto end   = base_.item().item_at_frame(frame + duration);
+    auto dest  = base_.item().item_at_frame(dest_frame);
+
+    auto aligned = [](const auto &i) {
+        return i.second == i.first->trimmed_frame_start().frames();
+    };
+
+    if (not start or not aligned(*start) or (end and not aligned(*end)) or
+        (dest and not aligned(*dest)) or
+        (not dest and base_.item().trimmed_frame_duration().frames() != dest_frame))
+        return rp.deliver(make_error(xstudio_error::error, "Invalid move"));
+
+    auto index     = static_cast<int>(std::distance(base_.item().cbegin(), start->first));
+    auto end_index = end ? static_cast<int>(std::distance(base_.item().cbegin(), end->first))
+                         : static_cast<int>(base_.item().size());
+    auto dst       = dest ? static_cast<int>(std::distance(base_.item().cbegin(), dest->first))
+                          : static_cast<int>(base_.item().size());
+
+    if (start->first->uuid() != src_uuid or end_index - index != src_count)
+        return rp.deliver(make_error(xstudio_error::error, "Invalid move"));
+
+    // the erase left the source where it needs to be, nothing to splice. If there is also
+    // nothing to put in its place the erase was the whole edit.
+    if (dst == index and not replace_with_gap and
+        not(add_gap and end_index < static_cast<int>(base_.item().size())))
+        return rp.deliver(erase_changes);
+
+    move_items(rp, index, src_count, dst, add_gap, replace_with_gap, dst == index);
 }
 
 JsonStore TrackActor::merge_gaps() {

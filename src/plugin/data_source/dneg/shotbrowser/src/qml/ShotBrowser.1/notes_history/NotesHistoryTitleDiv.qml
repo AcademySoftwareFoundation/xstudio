@@ -124,5 +124,30 @@ RowLayout {
                 }
             }
         }
+
+        RowLayout{
+            Layout.fillWidth: true
+            Layout.preferredHeight: titleButtonHeight
+            spacing: 0
+
+            XsSearchButton{ id: filterBtn
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                isExpanded: true
+                hint: "Filter"
+                buttonWidth: scopeTxt.width
+                enabled: isPanelEnabled && !isPaused
+
+                onTextChanged: nameFilter = text
+                onEditingCompleted: focus = false
+
+                Connections {
+                    target: panel
+                    function onNameFilterChanged() {
+                        filterBtn.text = nameFilter
+                    }
+                }
+            }
+        }
     }
 }

@@ -37,7 +37,9 @@ FFMpegDecoder::FFMpegDecoder(
     const int soundcard_sample_rate,
     const utility::FrameRate default_rate,
     std::string stream_id,
-    const utility::JsonStore &prefs)
+    const utility::JsonStore &prefs,
+    const bool force_default_rate
+)
     : movie_file_path_(std::move(path)),
       last_requested_frame_(-100),
       last_decoded_frame_(-100),
@@ -46,13 +48,21 @@ FFMpegDecoder::FFMpegDecoder(
       soundcard_sample_rate_(soundcard_sample_rate),
       stream_id_(std::move(stream_id)),
       default_rate_(default_rate),
-      prefs_(prefs)
+      prefs_(prefs),
+      force_default_rate_(force_default_rate)
 
 {
     open_handles();
 }
 
 FFMpegDecoder::~FFMpegDecoder() { close_handles(); }
+
+int FFMpegDecoder::get_best_video_stream(const int related_stream) {
+    return av_find_best_stream(av_format_ctx_, AVMEDIA_TYPE_VIDEO, -1, related_stream, nullptr, 0);
+}
+int FFMpegDecoder::get_best_audio_stream(const int related_stream) {
+    return av_find_best_stream(av_format_ctx_, AVMEDIA_TYPE_AUDIO, -1, related_stream, nullptr, 0);
+}
 
 void FFMpegDecoder::open_handles() {
 
@@ -133,12 +143,19 @@ void FFMpegDecoder::calc_duration_frames() {
             if (best_audio_stream == -1 || stream->stream_index() == best_audio_stream) {
                 primary_audio_stream = stream;
             }
+
         } else if (stream->stream_type() == TIMECODE_STREAM && !timecode_stream_) {
             timecode_stream_ = stream;
         }
     }
 
-    if (primary_video_stream && !primary_video_stream->is_single_frame()) {
+    if (force_default_rate_) {
+        
+        for (auto &stream : streams_) {
+            stream.second->set_virtual_frame_rate(default_rate_);
+        }
+
+    } else if (primary_video_stream && !primary_video_stream->is_single_frame()) {
 
         // xSTUDIO requires that streams within a given source have the same frame rate.
         // We force other streams to have a frame rate that matches the 'primary' video
@@ -164,7 +181,6 @@ void FFMpegDecoder::calc_duration_frames() {
         // the ffmpeg PTS and the xSTUDIO PTS. The audio playback engine will take this into
         // account as it streams audio frames to the soundcard.
         for (auto &stream : streams_) {
-
             stream.second->set_virtual_frame_rate(default_rate_);
         }
     }
