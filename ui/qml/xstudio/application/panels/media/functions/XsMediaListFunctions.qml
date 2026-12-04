@@ -479,38 +479,6 @@ Item {
             deleteIndexes(indexes)
     }
 
-    function selectUp() {
-
-        if (!mediaSelectionModel.selectedIndexes.length) return;
-        var first_row = 10000000
-        for (let i = 0; i < mediaSelectionModel.selectedIndexes.length; i++) {
-            first_row = Math.min(mediaSelectionModel.selectedIndexes[i].row, first_row)
-        }
-        if (first_row > 0) {
-            let parent = mediaSelectionModel.selectedIndexes[0].parent;
-            mediaSelectionModel.select(
-                parent.model.index(first_row-1, 0, parent),
-                ItemSelectionModel.Select
-                )
-        }
-    }
-
-    function selectDown() {
-
-        if (!mediaSelectionModel.selectedIndexes.length) return;
-        var last_row = -1000000
-        for (let i = 0; i < mediaSelectionModel.selectedIndexes.length; i++) {
-            last_row = Math.max(mediaSelectionModel.selectedIndexes[i].row, last_row)
-        }
-        let parent = mediaSelectionModel.selectedIndexes[0].parent;
-        if (last_row >= 0 && parent.model.rowCount(parent) > (last_row+1)) {
-            mediaSelectionModel.select(
-                parent.model.index(last_row+1, 0, parent),
-                ItemSelectionModel.Select
-                )
-        }
-    }
-
     function addToNewSequence(name, rate) {
         let sub = theSessionData.createPlaylistChild(name, "Timeline", rate, theSessionData.getPlaylistIndex(mediaSelectionModel.selectedIndexes[0]))
 
