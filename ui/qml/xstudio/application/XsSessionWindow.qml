@@ -98,6 +98,15 @@ ApplicationWindow {
         }
     }
 
+    // Bring the first tab showing panel type 'viewName' (e.g. "Viewport") to
+    // the front of its tab strip in the current layout. Returns false if the
+    // layout has no such tab.
+    function selectPanelTab(viewName) {
+        var idx = ui_layouts_model.searchRecursive(viewName, "tab_view", layoutBar.current_layout_index)
+        if (!idx.valid) return false
+        return ui_layouts_model.set(idx.parent, idx.row, "current_tab")
+    }
+
     XsPreference {
         id: __present_fullscreen
         path: "/ui/qml/present_fullscreen"
@@ -528,9 +537,13 @@ ApplicationWindow {
             //height: XsStyleSheet.menuHeight*menuBarLayout.opacity
             Layout.preferredHeight: XsStyleSheet.menuHeight*menuBarLayout.opacity
             visible: opacity != 0.0
-            // weta: disable opacity animation since it causes the full-screen
-            // presentation transition to feel janky
-            //Behavior on opacity {NumberAnimation{ duration: 150 }}
+            Behavior on opacity {
+                NumberAnimation{ duration: 150 }
+
+                // kenmcgaugh: disable opacity animation when presenting fullscreen
+                // since it causes the full-screen transition to feel janky
+                enabled: !present_fullscreen
+            }
 
             XsGradientRectangle{
                 anchors.fill: parent
