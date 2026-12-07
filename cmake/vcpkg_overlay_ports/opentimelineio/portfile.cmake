@@ -31,6 +31,9 @@ vcpkg_cmake_configure(
         -DOTIO_CXX_INSTALL=ON
         -DOTIO_AUTOMATIC_SUBMODULES=OFF
         -DOTIO_INSTALL_COMMANDLINE_TOOLS=OFF
+        # OTIO 0.18 exports only what is marked OTIO_API, which misses symbols
+        # xstudio uses (e.g. Gap(RationalTime, ...)); 0.17 exported everything.
+        -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON
 )
 
 vcpkg_cmake_install()
