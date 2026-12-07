@@ -126,7 +126,6 @@ class Playlist(Container, NotificationHandler, JsonStoreHandler):
         """
         if isinstance(path, URI):
             result = self.connection.request_receive(self.remote, add_media_atom(), path, False, before_uuid)[0]
-            result = result[0] # above returns UuidActorVector instead of UuidActor
         else:
             ppp = parse_posix_path(path)
             name = Path(path).name.split(".", 1)[0] # this is to match what happens internally with a URI above
