@@ -1438,24 +1438,24 @@ Rectangle {
         componentName: "Timeline"
     }
 
-    XsHotkey {
+    // Shift+Down is defined globally in XsSessionWindow.qml but
+    // when a timeline is active revert to the local implementation
+    XsHotkeyReference {
         id: contract_next_hotkey
         context: hotkey_area_id
-        sequence:  "Shift+DOWN"
-        name: "Contract Selection Right"
-        description: "Contract Clip Selection Right"
+        hotkeyName: "Extend/contract media selection downwards"
+        exclusive: theTimeline.have_timeline && isPlayheadActive
         onActivated: updateItemSelectionHorizontal(0, -1)
-        componentName: "Timeline"
     }
 
-    XsHotkey {
+    // Shift+Up is defined globally in XsSessionWindow.qml but
+    // when a timeline is active revert to the local implementation
+    XsHotkeyReference {
         id: contract_previous_hotkey
         context: hotkey_area_id
-        sequence:  "Shift+UP"
-        name: "Contract Selection Left"
-        description: "Contract Clip Selection Left"
+        hotkeyName: "Extend/contract media selection upwards"
+        exclusive: theTimeline.have_timeline && isPlayheadActive
         onActivated: updateItemSelectionHorizontal(-1, 0)
-        componentName: "Timeline"
     }
 
     XsHotkey {

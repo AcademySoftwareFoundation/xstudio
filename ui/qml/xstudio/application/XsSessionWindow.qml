@@ -363,7 +363,7 @@ ApplicationWindow {
 
     XsHotkey {
         sequence: "Shift+Up"
-        name: "Extend/shrink media selection upwards"
+        name: "Extend/contract media selection upwards"
         description: "Extends media selection from the top upwards, or shrinks it from the bottom upwards depending on the direction of the selection."
         context: "any"
         onActivated: (context)=> {
@@ -376,7 +376,7 @@ ApplicationWindow {
 
     XsHotkey {
         sequence: "Shift+Down"
-        name: "Extend/shrink media selection downwards"
+        name: "Extend/contract media selection downwards"
         description: "Extends media selection from the bottom downwards, or shrinks it from the top downwards depending on the direction of the selection."
         context: "any"
         onActivated: (context)=> {
