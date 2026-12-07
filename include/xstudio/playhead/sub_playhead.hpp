@@ -54,13 +54,13 @@ class SubPlayhead : public caf::event_based_actor {
 
     void broadcast_image_frame(
         const utility::time_point when_to_show_frame,
-        std::shared_ptr<const media::AVFrameID> frame,
+        media::AVFrameIDPtr frame,
         const bool is_future_frame,
         const timebase::flicks timeline_pts);
 
     void broadcast_audio_frame(
         const utility::time_point when_to_show_frame,
-        std::shared_ptr<const media::AVFrameID> frame,
+        media::AVFrameIDPtr frame,
         const bool is_future_frame);
 
     void broadcast_audio_samples();
@@ -93,7 +93,7 @@ class SubPlayhead : public caf::event_based_actor {
 
     void get_full_timeline_frame_list(caf::typed_response_promise<caf::actor> rp);
 
-    std::shared_ptr<const media::AVFrameID> get_frame(
+    media::AVFrameIDPtr get_frame(
         const timebase::flicks &time,
         timebase::flicks &frame_period,
         timebase::flicks &timeline_pts,
@@ -186,7 +186,7 @@ class SubPlayhead : public caf::event_based_actor {
     utility::TimeSourceMode time_source_mode_;
     utility::FrameRate override_frame_rate_;
     media::MediaType media_type_;
-    std::shared_ptr<const media::AVFrameID> previous_frame_;
+    media::AVFrameIDPtr previous_frame_;
     utility::UuidSet all_media_uuids_;
 
     std::map<timebase::flicks, int> logical_frames_;

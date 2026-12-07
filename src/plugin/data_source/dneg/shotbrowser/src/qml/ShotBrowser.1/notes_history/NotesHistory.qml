@@ -17,6 +17,7 @@ Item{
 
     property bool isPanelEnabled: true
     property var dataModel: results
+    property alias nameFilter: results.filterName
 
     property color panelColor: XsStyleSheet.panelBgColor
 
@@ -304,8 +305,8 @@ Item{
         NotesHistoryTitleDiv{
             titleButtonHeight: (XsStyleSheet.widgetStdHeight + 4)
             Layout.fillWidth: true
-            Layout.minimumHeight: (titleButtonHeight * 2) + 1
-            Layout.maximumHeight: (titleButtonHeight * 2) + 1
+            Layout.minimumHeight: (titleButtonHeight * 3) + 2
+            Layout.maximumHeight: (titleButtonHeight * 3) + 2
         }
 
         Rectangle{

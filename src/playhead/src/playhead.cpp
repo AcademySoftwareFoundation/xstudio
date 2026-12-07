@@ -31,6 +31,8 @@ void PlayheadBase::add_attributes() {
 
     image_uri_ = add_string_attribute("Image URI", "Img. URI", "");
 
+    audio_uri_ = add_string_attribute("Audio URI", "Aud. URI", "");
+
     image_stream_ = add_string_choice_attribute("Stream", "Strm", "", {}, {});
 
     audio_source_ = add_string_choice_attribute("Audio Source", "Aud Src", "", {}, {});

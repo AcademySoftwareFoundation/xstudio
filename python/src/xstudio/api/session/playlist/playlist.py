@@ -7,7 +7,7 @@ from xstudio.core import create_divider_atom, media_rate_atom, playhead_rate_ato
 from xstudio.core import remove_media_atom, VectorUuid, move_media_atom, create_playhead_atom, selection_actor_atom
 from xstudio.core import convert_to_timeline_atom, convert_to_subset_atom, convert_to_contact_sheet_atom
 from xstudio.core import reflag_container_atom, expanded_atom, session_atom, copy_media_atom
-from xstudio.core import FrameList, FrameRate, MediaType
+from xstudio.core import FrameList, FrameRate, MediaType, UuidActorVec
 
 from xstudio.api.session.container import Container, PlaylistTree
 from xstudio.api.session.playhead.playhead import Playhead
@@ -131,12 +131,17 @@ class Playlist(Container, NotificationHandler, JsonStoreHandler):
             name = Path(path).name.split(".", 1)[0] # this is to match what happens internally with a URI above
 
             if not str(ppp[1]) and frame_list is None:
-                result = self.connection.request_receive(self.remote, add_media_atom(), path, ppp[0], before_uuid)[0]
+                result = self.connection.request_receive(self.remote, add_media_atom(), name, ppp[0], before_uuid)[0]
             else:
                 result = self.connection.request_receive(
-                    self.remote, add_media_atom(), path, ppp[0], ppp[1] if frame_list is None else frame_list, before_uuid
+                    self.remote, add_media_atom(), name, ppp[0], ppp[1] if frame_list is None else frame_list, before_uuid
                 )[0]
 
+        if isinstance(result, UuidActorVec):
+            r = [Media(self.connection, i.actor, i.uuid) for i in result]
+            if len(r) == 1:
+                return r[0]
+            return r
         return Media(self.connection, result.actor, result.uuid)
 
     @property

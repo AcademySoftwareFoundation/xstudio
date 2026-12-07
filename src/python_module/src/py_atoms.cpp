@@ -309,6 +309,7 @@ void py_config::add_atoms() {
     ADD_ATOM(xstudio::playhead, redraw_viewport_atom);
     ADD_ATOM(xstudio::playhead, future_frames_atom);
     ADD_ATOM(xstudio::playhead, select_next_media_atom);
+    ADD_ATOM(xstudio::playhead, sound_audio_atom);
     ADD_ATOM(xstudio::playhead, show_atom);
     ADD_ATOM(xstudio::playhead, dropped_frame_atom);
     ADD_ATOM(xstudio::playhead, simple_loop_end_atom);

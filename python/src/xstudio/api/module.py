@@ -97,6 +97,19 @@ class ModuleAttribute:
             "groups",
             JsonStore(group_list))
 
+    def remove_from_ui_attrs_group(self, group_name):
+
+        group_list = self.role_data("groups")
+        if isinstance(group_list, list) and group_name in group_list:
+            del group_list[group_list.index(group_name)]
+
+        self.connection.request_receive(
+            self.parent_remote,
+            attribute_role_data_atom(),
+            self.uuid,
+            "groups",
+            JsonStore(group_list))
+
     def set_tool_tip(self, tool_tip):
 
         self.connection.send(

@@ -74,7 +74,7 @@ class StreamDetail {
         utility::FrameRateDuration duration = utility::FrameRateDuration(),
         std::string name                    = "Main",
         const MediaType media_type          = MT_IMAGE,
-        std::string key_format              = "{0}@{1}/{2},{3}",
+        std::string key_format              = "{0}@{1}/{2},{3},{4}",
         Imath::V2i resolution               = Imath::V2i(0, 0),
         float pixel_aspect                  = 1.0f,
         int index                           = -1)
@@ -385,11 +385,12 @@ class AVFrameID {
     std::shared_ptr<const FixedMediaData> fixed_media_data_;
 };
 
-typedef std::pair<utility::time_point, std::shared_ptr<const AVFrameID>>
+typedef std::shared_ptr<const media::AVFrameID> AVFrameIDPtr;
+typedef std::pair<utility::time_point, AVFrameIDPtr>
     MediaPointerAndTimePoint;
 typedef std::vector<MediaPointerAndTimePoint> AVFrameIDsAndTimePoints;
-typedef std::map<timebase::flicks, std::shared_ptr<const AVFrameID>> FrameTimeMap;
-typedef std::shared_ptr<const std::map<timebase::flicks, std::shared_ptr<const AVFrameID>>>
+typedef std::map<timebase::flicks, AVFrameIDPtr> FrameTimeMap;
+typedef std::shared_ptr<const std::map<timebase::flicks, AVFrameIDPtr>>
     FrameTimeMapPtr;
 typedef std::tuple<std::string, std::string, uintmax_t> MediaSourceChecksum;
 

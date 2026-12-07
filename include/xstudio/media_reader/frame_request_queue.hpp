@@ -28,7 +28,7 @@ struct FrameRequest {
     FrameRequest() = default;
 
     FrameRequest(
-        std::shared_ptr<const media::AVFrameID> fi,
+        media::AVFrameIDPtr fi,
         const utility::time_point &rb,
         const utility::Uuid &ph)
         : requested_frame_(std::move(fi)), required_by_(rb), requesting_playhead_uuid_(ph) {}
@@ -37,7 +37,7 @@ struct FrameRequest {
 
     FrameRequest &operator=(const FrameRequest &o) = default;
 
-    std::shared_ptr<const media::AVFrameID> requested_frame_;
+    media::AVFrameIDPtr requested_frame_;
     utility::time_point required_by_;
     utility::Uuid requesting_playhead_uuid_;
 };

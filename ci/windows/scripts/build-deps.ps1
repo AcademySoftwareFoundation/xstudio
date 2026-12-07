@@ -64,7 +64,7 @@ $VcpkgRoot = if ($env:VCPKG_ROOT) {
 }
 $env:VCPKG_ROOT = $VcpkgRoot
 
-$QtPrefix = Join-Path $QtRoot "$($env:QT_VERSION)\msvc2019_64"
+$QtPrefix = Join-Path $QtRoot "$($env:QT_VERSION)\msvc2022_64"
 $Qt6Dir = Join-Path $QtPrefix 'lib\cmake\Qt6'
 $VcpkgExe = Join-Path $VcpkgRoot 'vcpkg.exe'
 
@@ -85,9 +85,9 @@ if (Test-Path -LiteralPath $Qt6Dir) {
     $Python = Join-Path $AqtVenv 'Scripts\python.exe'
     Invoke-Checked $Pip @('install', '--quiet', "aqtinstall==$($env:AQTINSTALL_VERSION)")
 
-    Write-Log "Installing Qt $($env:QT_VERSION) (win64_msvc2019_64 + qtimageformats + qtpdf) into $QtRoot"
+    Write-Log "Installing Qt $($env:QT_VERSION) (win64_msvc2022_64 + qtimageformats + qtpdf) into $QtRoot"
     Invoke-Checked $Python @(
-        '-m', 'aqt', 'install-qt', 'windows', 'desktop', $env:QT_VERSION, 'win64_msvc2019_64',
+        '-m', 'aqt', 'install-qt', 'windows', 'desktop', $env:QT_VERSION, 'win64_msvc2022_64',
         '--modules', 'qtimageformats', 'qtpdf',
         '--outputdir', $QtRoot
     )

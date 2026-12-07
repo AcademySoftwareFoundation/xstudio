@@ -5,6 +5,11 @@
 #include "ffmpeg_decoder.hpp"
 #include "xstudio/media/media_error.hpp"
 
+#ifdef XSTUDIO_HAS_VIDEOTOOLBOX
+#include "ffmpeg_stream_videotoolbox.hpp"
+#include "videotoolbox_mode.hpp"
+#endif
+
 #ifdef __GNUC__ // Check if GCC compiler is being used
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
@@ -20,6 +25,7 @@ std::string make_stream_id(const int stream_index) {
 }
 } // namespace
 
+
 // more than 16 decode threads feels excessive. We also want to have, say, 2 fewer threads than
 // the hardware implementation can run concurrently so that there is some headroom for the rest
 // of the application.
@@ -30,7 +36,10 @@ FFMpegDecoder::FFMpegDecoder(
     std::string path,
     const int soundcard_sample_rate,
     const utility::FrameRate default_rate,
-    std::string stream_id)
+    std::string stream_id,
+    const utility::JsonStore &prefs,
+    const bool force_default_rate
+)
     : movie_file_path_(std::move(path)),
       last_requested_frame_(-100),
       last_decoded_frame_(-100),
@@ -38,13 +47,22 @@ FFMpegDecoder::FFMpegDecoder(
       av_format_ctx_(nullptr),
       soundcard_sample_rate_(soundcard_sample_rate),
       stream_id_(std::move(stream_id)),
-      default_rate_(default_rate)
+      default_rate_(default_rate),
+      prefs_(prefs),
+      force_default_rate_(force_default_rate)
 
 {
     open_handles();
 }
 
 FFMpegDecoder::~FFMpegDecoder() { close_handles(); }
+
+int FFMpegDecoder::get_best_video_stream(const int related_stream) {
+    return av_find_best_stream(av_format_ctx_, AVMEDIA_TYPE_VIDEO, -1, related_stream, nullptr, 0);
+}
+int FFMpegDecoder::get_best_audio_stream(const int related_stream) {
+    return av_find_best_stream(av_format_ctx_, AVMEDIA_TYPE_AUDIO, -1, related_stream, nullptr, 0);
+}
 
 void FFMpegDecoder::open_handles() {
 
@@ -62,15 +80,32 @@ void FFMpegDecoder::open_handles() {
     // Find all of the video / data streams inside the file
     for (int i = 0; i < (int)av_format_ctx_->nb_streams; i++) {
         try {
+#ifdef XSTUDIO_HAS_VIDEOTOOLBOX
+            auto vt_mode = videotoolbox_mode_from_string(prefs_.value("videotoolbox", "Off"));
+            if (av_format_ctx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+                vt_mode != VideoToolboxMode::Off) {
+                auto videotoolbox_stream = std::make_shared<FFMpegStreamVideoToolbox>(
+                    av_format_ctx_,
+                    av_format_ctx_->streams[i],
+                    i,
+                    ffmpeg_threads,
+                    movie_file_path_,
+                    vt_mode);
+
+                if (videotoolbox_stream->available() ||
+                    (vt_mode == VideoToolboxMode::Only &&
+                     videotoolbox_stream->eligible()) ||
+                    !avcodec_find_decoder(
+                        av_format_ctx_->streams[i]->codecpar->codec_id)) {
+                    streams_[i] = videotoolbox_stream;
+                    continue;
+                }
+            }
+#endif
 
             streams_[i] = std::make_shared<FFMpegStream>(
-                av_format_ctx_,
-                av_format_ctx_->streams[i],
-                i,
-                ffmpeg_threads,
-                movie_file_path_);
-
-        } catch ([[maybe_unused]] std::exception &e) {
+                av_format_ctx_, av_format_ctx_->streams[i], i, ffmpeg_threads, movie_file_path_);
+        } catch ([[maybe_unused]] const std::exception &e) {
         }
     }
 
@@ -100,20 +135,27 @@ void FFMpegDecoder::calc_duration_frames() {
 
     for (auto &s : streams_) {
         auto &stream = s.second;
-        if (stream->codec_type() == AVMEDIA_TYPE_VIDEO && !primary_video_stream) {
+        if (stream->stream_type() == VIDEO_STREAM && !primary_video_stream) {
             if (best_video_stream == -1 || stream->stream_index() == best_video_stream) {
                 primary_video_stream = stream;
             }
-        } else if (stream->codec_type() == AVMEDIA_TYPE_AUDIO && !primary_audio_stream) {
+        } else if (stream->stream_type() == AUDIO_STREAM && !primary_audio_stream) {
             if (best_audio_stream == -1 || stream->stream_index() == best_audio_stream) {
                 primary_audio_stream = stream;
             }
+
         } else if (stream->stream_type() == TIMECODE_STREAM && !timecode_stream_) {
             timecode_stream_ = stream;
         }
     }
 
-    if (primary_video_stream && !primary_video_stream->is_single_frame()) {
+    if (force_default_rate_) {
+        
+        for (auto &stream : streams_) {
+            stream.second->set_virtual_frame_rate(default_rate_);
+        }
+
+    } else if (primary_video_stream && !primary_video_stream->is_single_frame()) {
 
         // xSTUDIO requires that streams within a given source have the same frame rate.
         // We force other streams to have a frame rate that matches the 'primary' video
@@ -139,7 +181,6 @@ void FFMpegDecoder::calc_duration_frames() {
         // the ffmpeg PTS and the xSTUDIO PTS. The audio playback engine will take this into
         // account as it streams audio frames to the soundcard.
         for (auto &stream : streams_) {
-
             stream.second->set_virtual_frame_rate(default_rate_);
         }
     }
@@ -226,7 +267,7 @@ int64_t FFMpegDecoder::decode_and_store_next_frame() {
     } else if (!read_code) { // frame read ok!
 
         if (decode_stream_ && avc_packet_->stream_index == decode_stream_->stream_index()) {
-            int rx = decode_stream_->send_packet(avc_packet_);
+            int rx = send_packet();
             if (rx)
                 AVC_CHECK_THROW(rx, "avcodec_send_packet");
             if (decode_stream_->receive_frame() == 0) {
@@ -278,8 +319,7 @@ int64_t FFMpegDecoder::decode_next_frame() {
     } else if (!read_code) { // frame read ok!
 
         if (decode_stream_ && avc_packet_->stream_index == decode_stream_->stream_index()) {
-            int rx = decode_stream_->send_packet(avc_packet_);
-            av_packet_unref(avc_packet_);
+            int rx = send_packet();
             if (rx)
                 AVC_CHECK_THROW(rx, "avcodec_send_packet");
             return decode_stream_->receive_frame();
@@ -291,6 +331,33 @@ int64_t FFMpegDecoder::decode_next_frame() {
         AVC_CHECK_THROW(read_code, "av_read_frame");
     }
     return 0;
+}
+
+int FFMpegDecoder::send_packet() {
+#ifdef XSTUDIO_HAS_VIDEOTOOLBOX
+    try {
+        return decode_stream_->send_packet(avc_packet_);
+    } catch (const videotoolbox_fallback_error &e) {
+        const int stream_index = decode_stream_->stream_index();
+        const auto frame_rate  = decode_stream_->frame_rate();
+        const auto stream      = av_format_ctx_->streams[stream_index];
+
+        spdlog::warn(
+            "{}: VideoToolbox can't decode this {} video ({}); using FFmpeg's decoder",
+            movie_file_path_,
+            avcodec_get_name(stream->codecpar->codec_id),
+            e.what());
+
+        auto software_stream = std::make_shared<FFMpegStream>(
+            av_format_ctx_, stream, stream_index, ffmpeg_threads, movie_file_path_);
+        software_stream->set_virtual_frame_rate(frame_rate);
+        streams_[stream_index] = software_stream;
+        decode_stream_         = std::move(software_stream);
+        return decode_stream_->send_packet(avc_packet_);
+    }
+#else
+    return decode_stream_->send_packet(avc_packet_);
+#endif
 }
 
 xstudio::utility::Timecode FFMpegDecoder::first_frame_timecode() {

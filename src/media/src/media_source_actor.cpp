@@ -493,6 +493,28 @@ caf::message_handler MediaSourceActor::message_handler() {
             return result;
         },
 
+        [=](get_media_type_atom) -> caf::result<int> {
+
+            auto rp = make_response_promise<int>();
+            mail(acquire_media_detail_atom_v)
+                .request(caf::actor_cast<caf::actor>(this), infinite)
+                .then([=](bool) mutable {
+                    int r = 0;
+                    if (base_.has_type(MediaType::MT_IMAGE)) {
+                        r |= MediaType::MT_IMAGE;
+                    }
+                    if (base_.has_type(MediaType::MT_AUDIO)) {
+                        r |= MediaType::MT_AUDIO;
+                    }
+                    rp.deliver(r);
+                }, 
+                [=](caf::error &err) mutable {
+                    rp.deliver(err);
+                });
+            return rp;
+
+        },
+
         [=](detail_atom,
             const MediaType media_type) -> caf::result<std::vector<ContainerDetail>> {
             auto rp = make_response_promise<std::vector<ContainerDetail>>();
@@ -681,10 +703,11 @@ caf::message_handler MediaSourceActor::message_handler() {
         [=](get_media_pointers_atom,
             const MediaType media_type,
             const LogicalFrameRanges &ranges,
+            const FrameRate &override_rate,
             const utility::Uuid clip_uuid) -> caf::result<media::AVFrameIDs> {
             auto rp = make_response_promise<media::AVFrameIDs>();
 
-            get_media_pointers_for_frames(media_type, ranges, rp, clip_uuid);
+            get_media_pointers_for_frames(media_type, ranges, rp, clip_uuid, override_rate);
 
             return rp;
         },
@@ -692,7 +715,7 @@ caf::message_handler MediaSourceActor::message_handler() {
         [=](get_media_pointers_atom,
             const MediaType media_type,
             const LogicalFrameRanges &ranges) {
-            return mail(get_media_pointers_atom_v, media_type, ranges, utility::Uuid())
+            return mail(get_media_pointers_atom_v, media_type, ranges, FrameRate(), utility::Uuid())
                 .delegate(caf::actor_cast<caf::actor>(this));
         },
 
@@ -700,24 +723,33 @@ caf::message_handler MediaSourceActor::message_handler() {
             float position) -> result<thumbnail::ThumbnailBufferPtr> {
             auto rp = make_response_promise<thumbnail::ThumbnailBufferPtr>();
 
-            int frame = (int)round(float(base_.media_reference().frame_count()) * position);
-            frame     = std::max(0, std::min(frame, base_.media_reference().frame_count() - 1));
-            mail(get_media_pointer_atom_v, media::MediaType::MT_IMAGE, frame)
+            mail(acquire_media_detail_atom_v)
                 .request(caf::actor_cast<caf::actor>(this), infinite)
                 .then(
-                    [=](const media::AVFrameID &mp) mutable {
-                        mail(media_reader::get_thumbnail_atom_v, mp)
-                            .request(thumbnail_manager, infinite)
+                    [=](bool) mutable {
+
+                        int frame = (int)round(float(base_.media_reference().frame_count()) * position);
+                        frame     = std::max(0, std::min(frame, base_.media_reference().frame_count() - 1));
+
+                        mail(get_media_pointer_atom_v, media::MediaType::MT_IMAGE, frame)
+                            .request(caf::actor_cast<caf::actor>(this), infinite)
                             .then(
-                                [=](const thumbnail::ThumbnailBufferPtr &buf) mutable {
-                                    // mail(utility::event_atom_v,
-                                    // media_reader::get_thumbnail_atom_v,
-                                    // buf).send(base_.event_group());
-                                    rp.deliver(buf);
+                                [=](const media::AVFrameID &mp) mutable {
+                                    mail(media_reader::get_thumbnail_atom_v, mp)
+                                        .request(thumbnail_manager, infinite)
+                                        .then(
+                                            [=](const thumbnail::ThumbnailBufferPtr &buf) mutable {
+                                                // mail(utility::event_atom_v,
+                                                // media_reader::get_thumbnail_atom_v,
+                                                // buf).send(base_.event_group());
+                                                rp.deliver(buf);
+                                            },
+                                            [=](error &err) mutable { rp.deliver(err); });
                                 },
                                 [=](error &err) mutable { rp.deliver(err); });
                     },
                     [=](error &err) mutable { rp.deliver(err); });
+
             return rp;
         },
 
@@ -1454,7 +1486,8 @@ void MediaSourceActor::get_media_pointers_for_frames(
     const MediaType media_type,
     const LogicalFrameRanges &ranges,
     caf::typed_response_promise<media::AVFrameIDs> rp,
-    const utility::Uuid clip_uuid) {
+    const utility::Uuid clip_uuid,
+    const FrameRate &override_rate) {
 
     // func ptr to complete the task
     auto do_get_pointers = [=](const Imath::M44f tform) mutable {
@@ -1491,7 +1524,8 @@ void MediaSourceActor::get_media_pointers_for_frames(
                                                 colour_mgmt_data,
                                                 detail,
                                                 tform,
-                                                stream_tform);
+                                                stream_tform,
+                                                override_rate);
                                         },
                                         [=](error &err) mutable {
                                             rp.deliver(std::move(err));
@@ -1537,7 +1571,8 @@ void MediaSourceActor::get_media_pointers_for_frames(
     const utility::JsonStore &colour_mgmt_data,
     const StreamDetail &media_detail,
     const Imath::M44f &parent_tform,
-    const Imath::M44f &stream_tform) {
+    const Imath::M44f &stream_tform,
+    const utility::FrameRate &override_rate) {
 
     // make a blank frame id that nevertheless includes media source actor uuid
     // and address - we use this if we are trying to resolve a frame ID
@@ -1598,6 +1633,8 @@ void MediaSourceActor::get_media_pointers_for_frames(
         }
     }
 
+    const auto frame_rate = override_rate.to_flicks() == timebase::k_flicks_zero_seconds ? base_.media_reference(base_.current(media_type)).rate() : override_rate;
+
     for (const auto &i : ranges) {
 
         // We are providing frameIds for a set of logical
@@ -1622,8 +1659,11 @@ void MediaSourceActor::get_media_pointers_for_frames(
                 // we use to make the cache key for the image if/when it is loaded/decoded and
                 // cached
                 frame_status = init_frame_status;
+
+                // if we are overriding the media rate, it will change the effective number of frames
+                // that the media has. This only affects audio,
                 auto _uri    = uri_for_logical_frame(
-                    media_type, logical_frame, frame, keyframe, frame_status, mod_time);
+                    media_type, logical_frame, frame, keyframe, frame_status, mod_time, frame_rate);
 
                 if (base_frame_id.is_nil()) {
                     // TODO: less hideous creation of AVFrameID
@@ -1634,7 +1674,7 @@ void MediaSourceActor::get_media_pointers_for_frames(
                         frame_status,
                         mod_time.time_since_epoch().count(),
                         media_detail.pixel_aspect_,
-                        base_.media_reference(base_.current(media_type)).rate(),
+                        frame_rate,
                         media_detail.name_,
                         media_detail.key_format_,
                         base_.reader(),
@@ -1665,7 +1705,7 @@ void MediaSourceActor::get_media_pointers_for_frames(
                 timecode = timecode + 1;
 
             } catch ([[maybe_unused]] const std::exception &e) {
-                // spdlog::warn("{}", e.what());
+                spdlog::warn("{}", e.what());
                 result.emplace_back(blank_ptr);
             }
         }
@@ -1691,11 +1731,43 @@ caf::uri MediaSourceActor::uri_for_logical_frame(
     int &frame,
     int &keyframe,
     FrameStatus &frame_status,
-    std::filesystem::file_time_type &mod_time) {
+    std::filesystem::file_time_type &mod_time,
+    const FrameRate & override_rate) {
 
     const auto &media_ref = base_.media_reference(base_.current(media_type));
 
-    auto _uri = media_ref.uri(logical_frame, frame);
+    std::optional<caf::uri> _uri;
+    
+    if (media_type == media::MediaType::MT_AUDIO && override_rate != media_ref.rate()) {
+
+        // special case when overriding audio source rate. This happens because xSTUDIO a
+        // assigns a 'virtual' frame rate to audio sources (like wav, mp3 etc.) which don't
+        // really have a frame rate like video does. If you insert an audio source which
+        // has been assigned a rate of 30fps into a 24fps timeline, the audio frames are
+        // 33ms long wheras the timeline rate requires frames lasting 41ms and you get 
+        // distortion. So the Clip will pass in its own rate as the override rate which
+        // gets us here so we can force the media source to evaluate its frames as if its
+        // rate is 24fps. Then eventually the reader (ffmpeg) will read audio frames at the
+        // desired overriden rate.
+        // However, the media_reference has locked in the frame rate (and duration in frames)
+        // at the original 24fps, so we need to adjust the logical_frame down to the original rate
+        // so that we don't get an out of range error here
+        //
+        // For video sources, it doesn't matter if the video frame duration does not match
+        // the timeline frame duration - the logic will correctly do a 'pull-down' and pick
+        // the best video frame (or drop frames). It's just that for audio we don't want 
+        // to drop audio frames or repeat audio frames like you do for video or you get
+        // bad distortion.
+        const int adjusted_logical = (logical_frame*override_rate.to_flicks())/media_ref.rate().to_flicks();
+        _uri = media_ref.uri(adjusted_logical, frame);
+        // 'frame' at this point is referenced against the original frame rate, not the overridden
+        // rate. Since audio sources are always first frame = 0, we just assign 'frame'
+        // to be the incoming logical_frame.
+        frame = logical_frame;
+    } else {
+        _uri = media_ref.uri(logical_frame, frame);
+    }
+
     if (not _uri)
         throw std::runtime_error("Time out of range");
     keyframe = frame;

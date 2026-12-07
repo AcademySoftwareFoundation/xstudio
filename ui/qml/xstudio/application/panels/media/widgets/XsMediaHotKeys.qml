@@ -2,11 +2,11 @@
 import QtQuick
 
 import xStudio 1.0
-
 import xstudio.qml.viewport 1.0
 import xstudio.qml.helpers 1.0
-import "../functions"
+import QuickFuture 1.0
 
+import "../functions"
 
 XsHotkeyArea {
 
@@ -45,6 +45,8 @@ XsHotkeyArea {
     property alias set_media_fps_hotkey: open_in_quickview_hotkey
     property alias set_media_aspect_hotkey: set_media_aspect_hotkey
 
+   property alias clear_cache_all_hotkey: clear_cache_all_hotkey
+   property alias clear_cache_hotkey: clear_cache_hotkey
 
     XsHotkey {
         name: "Fookey"
@@ -296,23 +298,22 @@ XsHotkeyArea {
     }
 
     XsHotkey {
-        sequence: "Shift+Up"
-        name: "Add to selected media (upwards)"
-        description: "Adds the media item immediately above the first selected media item."
+        id: clear_cache_all_hotkey
+        name: "Clear Cache All"
+        description: "Clear media cache."
         context: hotkey_area.context
-        onActivated: media_list_functions.selectUp()
+        onActivated: studio.clearImageCache()
         componentName: "Media List"
     }
 
     XsHotkey {
-        sequence: "Shift+Down"
-        name: "Add to selected media (downwards)"
-        description: "Adds the media item immediately below the last selected media item."
+        id: clear_cache_hotkey
+        name: "Clear Cache"
+        description: "Clear cache of selected media."
         context: hotkey_area.context
-        onActivated: media_list_functions.selectDown()
+        onActivated: Future.promise(theSessionData.clearCacheFuture(mediaSelectionModel.selectedIndexes)).then(function(result){})
         componentName: "Media List"
     }
-
 
     XsHotkey {
         id: reload_selected_media_hotkey
@@ -332,20 +333,5 @@ XsHotkeyArea {
         context: hotkey_area.context
         onActivated: frameSelectedMedia()
         componentName: "Media List"
-    }
-
-    // add hotkeys for setting flag colours
-    Repeater {
-        model: flagColours.length
-        Item {
-            XsHotkey {
-                sequence: "Ctrl+Alt+" + index
-                name: "Set flag #" + index + ": " + flagColours[index].name
-                description: "Set flag #" + index + ": " + flagColours[index].name
-                context: hotkey_area.context
-                onActivated: media_list_functions.setColour(mediaSelectionModel.selectedIndexes, index)
-                componentName: "Media List"
-            }
-        }
     }
 }

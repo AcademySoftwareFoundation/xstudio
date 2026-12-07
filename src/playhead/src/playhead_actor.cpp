@@ -778,7 +778,18 @@ void PlayheadActor::init() {
             const std::string &uri) {
             // handles incoming notification from a child playhead that their
             // logical frame has changed
-            if (child == hero_sub_playhead_.actor()) {
+            if (child == audio_playhead_) {
+                
+                // audio playhead emits a 'blank' frame ID if there is no
+                // audio to play. Filter it out here as 'audio_uri_' is used
+                // to display the current audio source in the UI
+                if (uri.find("xstudio://blank") != 0) {
+                    audio_uri_->set_value(uri);
+                } else {
+                    audio_uri_->set_value("no audio");
+                }
+
+            } else if (child == hero_sub_playhead_.actor()) {
 
                 playhead_logical_frame_->set_value(logical_frame, false);
                 playhead_position_seconds_->set_value(timebase::to_seconds(position()));
@@ -1213,6 +1224,8 @@ void PlayheadActor::init() {
                 mail(utility::event_atom_v, change_atom_v, p, true)
                     .delay(std::chrono::milliseconds(250))
                     .send(this);
+            } else if (p == audio_playhead_) {
+                align_audio_playhead();
             }
         },
 
@@ -1539,6 +1552,7 @@ void PlayheadActor::init() {
                                     xstudio::playhead::AssemblyMode> mode) mutable {
                                     set_assembly_mode(mode.second);
                                     source_actors_.clear();
+                                    string_audio_sources_.clear();
                                     new_source_list();
                                     align_clip_frame_numbers();
                                     align_audio_playhead();
@@ -2006,6 +2020,8 @@ void PlayheadActor::rebuild_from_dynamic_sources() {
 
 void PlayheadActor::switch_key_playhead(int idx) {
 
+    if (assembly_mode() == AM_STRING) idx = 0;
+    
     if (idx < static_cast<int>(sub_playheads_.size()) && idx >= 0 &&
         hero_sub_playhead_ == sub_playheads_[idx])
         return;
@@ -3030,6 +3046,7 @@ void PlayheadActor::attribute_changed(const utility::Uuid &attr_uuid, const int 
                     if (mode.second != assembly_mode()) {
                         set_assembly_mode(mode.second);
                         source_actors_.clear();
+                        string_audio_sources_.clear();
                         new_source_list();
                         // get the default align mode
                     }
@@ -3212,6 +3229,7 @@ void PlayheadActor::connected_to_ui_changed() {
         }
         clear_child_playheads();
         source_actors_.clear();
+        string_audio_sources_.clear();
     }
 }
 

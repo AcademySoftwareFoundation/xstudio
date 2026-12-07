@@ -132,6 +132,13 @@ XsPopupMenu {
         menuModelName: rightClickMenu.menu_model_name
         onActivated: ShotBrowserHelpers.revealInIvy(popupSelectionModel.selectedIndexes)
     }
+    XsMenuModelItem {
+        text: "Ivy Stalker..."
+        menuItemPosition: 2.5
+        menuPath: "Reveal In"
+        menuModelName: rightClickMenu.menu_model_name
+        onActivated: ShotBrowserHelpers.revealInIvyStalker(popupSelectionModel.selectedIndexes)
+    }
 
     XsMenuModelItem {
         text: "App..."

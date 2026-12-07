@@ -34,7 +34,7 @@ class StringOutActor : public caf::event_based_actor {
         caf::typed_response_promise<media::FrameTimeMapPtr> rp);
 
 
-    void finalise_frame_map(caf::typed_response_promise<media::FrameTimeMapPtr> rp);
+    void finalise_frame_map(caf::typed_response_promise<media::FrameTimeMapPtr> rp, const media::MediaType media_types);
 
     inline static const std::string NAME = "StringOutActor";
 
@@ -42,7 +42,8 @@ class StringOutActor : public caf::event_based_actor {
 
     utility::UuidActorVector source_actors_;
     caf::actor event_group_;
-    std::map<utility::Uuid, media::FrameTimeMapPtr> source_frames_;
+    std::map<utility::Uuid, media::FrameTimeMapPtr> source_video_frames_;
+    std::map<utility::Uuid, media::FrameTimeMapPtr> source_audio_frames_;
     caf::behavior behavior_;
 };
 } // namespace xstudio::playhead

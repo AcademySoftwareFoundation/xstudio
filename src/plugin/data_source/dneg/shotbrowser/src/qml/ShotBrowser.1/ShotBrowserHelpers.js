@@ -175,6 +175,24 @@ function getAllIndexes(model) {
 	return indexes
 }
 
+function revealMediaInIvyStalker(indexes=[]) {
+	if(indexes.length) {
+		for(let i = 0; i< indexes.length; i++) {
+			let mindex = indexes[i]
+	        Future.promise(
+	            mindex.model.getJSONObjectFuture(mindex, "/metadata/shotgun/version")
+	        ).then(function(json_obj) {
+	        	let sid = json_obj.id
+	        	let job = json_obj.relationships.project.data.name
+	            helpers.startDetachedProcess(
+	            	"dnenv-do",
+	            	[job, "--", "dnrun", "--show", job, "shotgun.launch_stalker", JSON.stringify({"entity_type":"Version", "selected_ids": String(sid)})]
+	            )
+	        })
+		}
+	}
+}
+
 function revealMediaInIvy(indexes=[]) {
 	if(indexes.length) {
 		for(let i = 0; i< indexes.length; i++) {
@@ -226,6 +244,31 @@ function revealInIvy(indexes=[]) {
             helpers.startDetachedProcess("dnenv-do", [project, "--", "ivybrowser", "--no-prefs"].concat(uuids))
 	}
 }
+
+function revealInIvyStalker(indexes=[]) {
+	indexes = mapIndexesToResultModel(indexes)
+	let project = helpers.getEnv("SHOW")
+	let ids = []
+
+	if(indexes.length) {
+		let m = indexes[0].model
+
+		for(let i = 0; i< indexes.length; i++) {
+			let t = m.get(indexes[i], "typeRole")
+
+			if(["Version"].includes(t)) {
+				ids.push(m.get(indexes[i], "idRole"))
+				project = m.get(indexes[i], "projectRole")
+			}
+		}
+		if(ids.length)
+            helpers.startDetachedProcess(
+            	"dnenv-do",
+            	[project, "--", "dnrun", "--show", project, "shotgun.launch_stalker", JSON.stringify({"entity_type":"Version", "selected_ids": ids.join(",")})]
+            )
+	}
+}
+
 
 function getJSON(indexes=[]) {
 	let jsn = []

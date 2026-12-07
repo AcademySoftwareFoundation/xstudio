@@ -204,7 +204,7 @@ Item {
                 Layout.preferredHeight: parent.height
 
                 imgSrc: "qrc:/icons/photo_camera.svg"
-                onClicked: view.doSnapshot()
+                onClicked: view.openSnapshotDialog()
             }
         }
     }

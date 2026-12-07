@@ -155,9 +155,7 @@ ShotBrowserEngine::getVersionsFuture(const int project_id, const QVariant &qids)
         "Versions",
         JsonStore(filter),
         VersionFields,
-        std::vector<std::string>({"id"}),
-        1,
-        4999);
+        std::vector<std::string>({"id"}));
 
     if (not data.count("data"))
         throw std::runtime_error(data.dump(2));
@@ -266,7 +264,7 @@ QFuture<QString> ShotBrowserEngine::getDepartmentsFuture() {
 //         std::vector<std::string>({"name", "id"}),
 //         std::vector<std::string>({"name"}),
 //         1,
-//         4999);
+//         MAXIMUM_PAGE_SIZE);
 
 //     if (not data.count("data"))
 //         throw std::runtime_error(data.dump(2));
@@ -537,9 +535,7 @@ QFuture<QString> ShotBrowserEngine::getPlaylistNotesFuture(const int id) {
         "Notes",
         JsonStore(note_filter),
         std::vector<std::string>({"*"}),
-        std::vector<std::string>(),
-        1,
-        4999);
+        std::vector<std::string>());
 
     return QStringFromStd(order.dump());
 
@@ -582,9 +578,7 @@ QFuture<QString> ShotBrowserEngine::getPlaylistVersionsFuture(const int id) {
         "PlaylistVersionConnection",
         JsonStore(order_filter),
         std::vector<std::string>({"sg_sort_order", "version"}),
-        std::vector<std::string>({"sg_sort_order"}),
-        1,
-        4999);
+        std::vector<std::string>({"sg_sort_order"}));
 
     // should be returned in the correct order..
 
@@ -615,9 +609,7 @@ QFuture<QString> ShotBrowserEngine::getPlaylistVersionsFuture(const int id) {
             "Versions",
             JsonStore(query),
             VersionFields,
-            std::vector<std::string>(),
-            1,
-            4999);
+            std::vector<std::string>());
         // reorder list based on playlist..
         // spdlog::warn("{}", js.dump(2));
 

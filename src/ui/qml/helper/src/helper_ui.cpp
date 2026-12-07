@@ -459,6 +459,10 @@ QString ClipboardProxy::selectionText() const {
     return nullptr;
 }*/
 
+bool Helpers::fileExists(const QUrl &url) const {
+    return utility::file_exists(UriFromQUrl(url));
+}
+
 QDateTime Helpers::getFileMTime(const QUrl &url) const {
     auto mtim = utility::get_file_mtime(UriFromQUrl(url));
     return QDateTime::fromMSecsSinceEpoch(

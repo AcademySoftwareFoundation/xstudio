@@ -146,7 +146,8 @@ class MediaSourceActor : public caf::event_based_actor {
         const MediaType media_type,
         const LogicalFrameRanges &ranges,
         caf::typed_response_promise<media::AVFrameIDs> rp,
-        const utility::Uuid clip_uuid);
+        const utility::Uuid clip_uuid,
+        const utility::FrameRate &override_rate);
 
     void get_media_pointers_for_frames(
         const MediaType media_type,
@@ -156,7 +157,8 @@ class MediaSourceActor : public caf::event_based_actor {
         const utility::JsonStore &colour_mgmt_data,
         const StreamDetail &media_detail,
         const Imath::M44f &parent_tform,
-        const Imath::M44f &stream_tform);
+        const Imath::M44f &stream_tform,
+        const utility::FrameRate &override_rate);
 
     caf::uri uri_for_logical_frame(
         const MediaType media_type,
@@ -164,7 +166,8 @@ class MediaSourceActor : public caf::event_based_actor {
         int &frame,
         int &keyframe,
         FrameStatus &frame_status,
-        std::filesystem::file_time_type &mod_time);
+        std::filesystem::file_time_type &mod_time,
+        const utility::FrameRate & override_rate);
 
     void update_stream_media_reference(
         StreamDetail &stream_detail,

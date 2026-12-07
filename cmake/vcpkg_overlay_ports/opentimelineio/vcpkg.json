@@ -1,6 +1,6 @@
 {
   "name": "opentimelineio",
-  "version": "0.17.0",
+  "version": "0.18.1",
   "description": "A file format and API for describing editorial timelines",
   "homepage": "https://opentimeline.io",
   "license": "Apache-2.0",

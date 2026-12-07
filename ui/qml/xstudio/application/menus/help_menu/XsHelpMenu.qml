@@ -1,4 +1,5 @@
 import QtQuick
+import QuickFuture 1.0
 
 import xStudio 1.0
 import xstudio.qml.models 1.0
@@ -50,6 +51,46 @@ Item {
         onActivated: {
             loader.sourceComponent = hotkeys_dialog
             loader.item.visible = true
+        }
+    }
+
+    XsMenuModelItem {
+        text: "24 fps Sync Ref."
+        menuPath: "Help|Audio Sync Reference"
+        menuItemPosition: 1
+        menuModelName: "main menu bar"
+        onActivated: {
+            let py_args = {}
+            py_args['frame_rate'] = 24.0
+            Future.promise(
+                helpers.pythonAsyncCallback("UtilityPythonPlugin", "load_audio_sync_ref", py_args)
+            ).then(function(return_val) {
+            },
+            function(__rr) {
+                dialogHelpers.errorDialogFunc("Annotations Export", __rr)
+            })                            
+        }
+        Component.onCompleted: {
+            setMenuPathPosition("Help|Audio Sync Reference", 3)
+        }
+
+    }
+
+    XsMenuModelItem {
+        text: "60 fps Sync Ref."
+        menuPath: "Help|Audio Sync Reference"
+        menuItemPosition: 2
+        menuModelName: "main menu bar"
+        onActivated: {
+            let py_args = {}
+            py_args['frame_rate'] = 60.0
+            Future.promise(
+                helpers.pythonAsyncCallback("UtilityPythonPlugin", "load_audio_sync_ref", py_args)
+            ).then(function(return_val) {
+            },
+            function(__rr) {
+                dialogHelpers.errorDialogFunc("Annotations Export", __rr)
+            })                            
         }
     }
 

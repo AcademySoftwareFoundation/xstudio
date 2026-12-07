@@ -2,6 +2,28 @@
     "plugin": {
         "data_source": {
             "ivy": {
+                "pipequery": {
+                    "app_id": {
+                        "context": [
+                            "PLUGIN"
+                        ],
+                        "datatype": "string",
+                        "default_value": "",
+                        "description": "Application ID.",
+                        "path": "/plugin/data_source/ivy/pipequery/app_id",
+                        "value": ""
+                    },
+                    "app_key": {
+                        "context": [
+                            "PLUGIN"
+                        ],
+                        "datatype": "string",
+                        "default_value": "",
+                        "description": "Application Key",
+                        "path": "/plugin/data_source/ivy/pipequery/app_key",
+                        "value": ""
+                    }
+                },
                 "enable_audio_autoload": {
                     "context": [
                         "PLUGIN"
@@ -11,7 +33,7 @@
                     "description": "Automatically load audio sources.",
                     "path": "/plugin/data_source/ivy/enable_audio_autoload",
                     "value": true,
-                    "category": "Pipeline"
+                    "category": "DNEG"
                 },
                 "use_stalk_name_for_audio_sources": {
                     "context": [
@@ -22,7 +44,7 @@
                     "description": "Use the ivy stalk name to set the name of audio sources (instead of the leaf name)",
                     "path": "/plugin/data_source/ivy/use_stalk_name_for_audio_sources",
                     "value": false,
-                    "category": "Pipeline"
+                    "category": "DNEG"
                 },
                 "default_audio_source": {
                     "context": [
@@ -33,9 +55,22 @@
                     "description": "When loading media from Ivy (e.g. hitting play in Ivy browser) this option will help xSTUDIO choose which audio source (track) amongst those published to the shot it should use as the active audio source for the video (render). Note that all audio sources are loaded and you can select the active one from the 'Source' button in the xSTUDIO viewport toolbar.",
                     "path": "/plugin/data_source/ivy/default_audio_source",
                     "value": "ax",
-                    "category": "Pipeline",
-                    "options": ["sfxdx", "sfx", "dx", "mx", "ax", "fullmix", "click"],
+                    "category": "DNEG",
+                    "options": ["sfxdx", "sfx", "dx", "mx", "ax", "fullmix", "click", "movie_dneg"],
                     "display_name": "Default Audio Source (Ivy)"
+                },
+                "preferred_ivy_video_source": {
+                    "context": [
+                        "PLUGIN"
+                    ],
+                    "datatype": "json",
+                    "default_value": ["review_proxy_1", "review_proxy_2", "movie_dneg", "main_proxy_0"],
+                    "description": "When loading media from Ivy (e.g. hitting play in Ivy browser) this option will help xSTUDIO choose which video source from the leaves generated when the render was created. Carefully edit the list of leaf names to change the order of preference that you desire. Each leaf name in the list must be enclosed in double quotes, separated by commas and the whole list must be enclosed in square braces. For example: [\"review_proxy_1\", \"review_proxy_2\", \"movie_dneg\", \"main_proxy_0\"] would mean that review_proxy_1 was loaded first where avaiable and so-on.",
+                    "path": "/plugin/data_source/ivy/preferred_ivy_video_source",
+                    "value": ["review_proxy_1", "review_proxy_2", "movie_dneg", "main_proxy_0"],
+                    "category": "DNEG",
+                    "display_name": "Default Video Source (Ivy)",
+                    "options": "import xStudio 1.0; XsJsonPreference {}"
                 }
             }
         }

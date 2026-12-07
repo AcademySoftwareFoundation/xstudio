@@ -28,7 +28,7 @@ Item {
 
     onVisibleChanged: {
         //to expand if text exists, while swtiching layout
-        isExpanded = searchBar.text
+        isExpanded = searchBar.text ? true : isExpanded
     }
 
     XsPrimaryButton{ id: searchBtn

@@ -67,8 +67,8 @@ param(
     [string]   $VcpkgRoot,
     [string]   $QtRoot          = 'C:\Qt',
     [string]   $QtVersion       = '6.5.3',
-    [string]   $QtArch          = 'win64_msvc2019_64',
-    [string]   $QtDirName       = 'msvc2019_64',
+    [string]   $QtArch          = 'win64_msvc2022_64',
+    [string]   $QtDirName       = 'msvc2022_64',
 
     [ValidateSet('WinNinjaRelease','WinNinjaRelWithDebInfo','WinNinjaDebug',
                  'WinRelease','WinRelWithDebInfo','WinDebug')]

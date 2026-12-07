@@ -4,6 +4,7 @@ import QtQuick
 import xStudio 1.0
 import xstudio.qml.models 1.0
 import xstudio.qml.helpers 1.0
+import xstudio.qml.viewport 1.0
 
 // 'XsViewerAnyMenuButton' can be used as a base for a button that appears
 // in the viewport toolbar and that shows a pop-up menu when it is clicked
@@ -38,6 +39,14 @@ XsViewerAnyMenuButton  {
         // add a menu item to toggle on/off each HUD plugin or show its
         // settings
         Item {
+            XsHotkey {
+                name: "Compare Mode " + title
+                description: "Set compare mode to " + title
+                onActivated: compare_mode = title
+                componentName: "Viewer"
+                context: view.name
+            }
+
             XsMenuModelItem {
                 text: title
                 menuItemType: user_data ? "toggle_settings" : "toggle"
@@ -55,7 +64,7 @@ XsViewerAnyMenuButton  {
                         compare_mode = title
                         hide_menu()
                     }
-                    
+
                 }
 
                 // read only follower
@@ -82,17 +91,17 @@ XsViewerAnyMenuButton  {
                     }
                 }
 
-                // Special case, String mode is not applicable when viewing a 
+                // Special case, String mode is not applicable when viewing a
                 // timeline
                 enabled: title == "String" ? !viewportPlayhead.timelineMode : true
 
-                
+
             }
 
         }
     }
 
-    // Note: in backend where 'ViewportLayoutPlugin' calls add_layout_mode to 
+    // Note: in backend where 'ViewportLayoutPlugin' calls add_layout_mode to
     // add to this list of compare modes, a position in the menu is provided.
     // I have added 'regular' compare modes (Off, A/B, String etc.) in range
     // 100+ (so they are nearest the button at the bottom of the list),
@@ -131,7 +140,7 @@ XsViewerAnyMenuButton  {
     }
 
     // access the value of the attribute called 'Compare' which is exposed in the
-    // viewport _toolbar. 
+    // viewport _toolbar.
     XsAttributeValue {
         id: __compare_mode
         attributeTitle: "Compare"

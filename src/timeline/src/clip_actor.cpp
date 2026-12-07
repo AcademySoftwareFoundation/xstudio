@@ -405,12 +405,28 @@ caf::message_handler ClipActor::message_handler() {
         },
 
         [=](history::undo_atom, const JsonStore &hist) -> result<bool> {
+            const bool was_edited = base_.clip_has_been_edited();
+
             base_.item().undo(hist);
+
+            if (was_edited != base_.clip_has_been_edited()) {
+                // send a message to the session model to update the clip edited status role
+                mail(event_atom_v, change_atom_v, clip_edited_status_atom_v, base_.item().uuid(), base_.clip_has_been_edited()).send(base_.event_group());
+            }
+
             return true;
         },
 
         [=](history::redo_atom, const JsonStore &hist) -> result<bool> {
+            const bool was_edited = base_.clip_has_been_edited();
+
             base_.item().redo(hist);
+
+            if (was_edited != base_.clip_has_been_edited()) {
+                // send a message to the session model to update the clip edited status role
+                mail(event_atom_v, change_atom_v, clip_edited_status_atom_v, base_.item().uuid(), base_.clip_has_been_edited()).send(base_.event_group());
+            }
+
             return true;
         },
 
@@ -670,7 +686,7 @@ caf::message_handler ClipActor::message_handler() {
                 // TODO: Optimise and refactor this!! Too slow (often over > 1ms to
                 // evaulate)
 
-                // the 'result' here is a vector of std::shared_ptr<const media::AVFrameID> -
+                // the 'result' here is a vector of media::AVFrameIDPtr -
                 // one element per frame timepoint. We initialise it with blank frames and
                 // the logic below will fill in actual frames where possible
                 media::AVFrameID blank = *(media::make_blank_frame(
@@ -699,9 +715,10 @@ caf::message_handler ClipActor::message_handler() {
                 // of the media wrapped by the clip. This is how retiming works
                 // so that media of different rates can be played in a timeline
                 // of fixed rate.
-                const auto reference_frame_rate =
-                    base_.media_rate() != timebase::k_flicks_zero_seconds ? base_.media_rate()
-                                                                          : base_.item().rate();
+                const auto reference_frame_rate =(media_type == media::MediaType::MT_AUDIO) ? base_.item().rate() : 
+                    (base_.media_rate() != timebase::k_flicks_zero_seconds ? base_.media_rate()
+                                                                          : base_.item().rate());
+
 
                 RangeMaker range_maker;
 
@@ -733,7 +750,7 @@ caf::message_handler ClipActor::message_handler() {
                         media::get_media_pointers_atom_v,
                         media_type,
                         frame_ranges,
-                        FrameRate(),
+                        reference_frame_rate,
                         base_.uuid())
                         .request(caf::actor_cast<caf::actor>(media_), infinite)
                         .then(
@@ -754,7 +771,7 @@ caf::message_handler ClipActor::message_handler() {
                                         if (mp == mps.end())
                                             break;
 
-                                        std::shared_ptr<const media::AVFrameID> foo = *mp;
+                                        media::AVFrameIDPtr foo = *mp;
                                         frame_ptr_cache[ii]                         = foo;
                                         mp++;
                                     }

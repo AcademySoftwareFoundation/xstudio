@@ -92,14 +92,15 @@ class OnScreenVersionName(HUDPlugin):
 
         self.index_into_data = self.add_attribute(
             "Index of MediaList Column to Show",
-            3, # default number of seconds to hide the version
+            3, # default index
             {
+                "type": "IntegerValue",
                 "integer_min": 0,
                 "integer_max": 10
             },
             register_as_preference=True
             )
-        self.hide_timeout.expose_in_ui_attrs_group("on_screen_version_name")
+        self.index_into_data.expose_in_ui_attrs_group("on_screen_version_name")
 
         # this attr holds the actual text to be displayed on screen
         self.display_text = self.add_attribute(
@@ -117,6 +118,7 @@ class OnScreenVersionName(HUDPlugin):
         self.add_hud_settings_attribute(self.auto_hide)
         self.add_hud_settings_attribute(self.show_parent)
         self.add_hud_settings_attribute(self.font_colour)
+        self.add_hud_settings_attribute(self.index_into_data)
 
         # here we provide the QML code to instance the item that will draw
         # the overlay graphics
@@ -148,7 +150,7 @@ class OnScreenVersionName(HUDPlugin):
             # of the Media List Panel in the xSTUDIO UI (the columns are fully
             # user-configurable, by the way)
             if idx < len(media_item.display_info):
-                content += media_item.display_info[idx]
+                content += str(media_item.display_info[idx])
 
         return content
 

@@ -13,8 +13,8 @@ XsWindow {
 	height: r1.count*20 + 120
 
 
-    property var attributesGroupName
-    property var descriptionGroupName
+    property var attributesGroupName: ""
+    property var descriptionGroupName: ""
 
     XsModuleData {
         id: description_set
@@ -139,6 +139,17 @@ XsWindow {
                                 anchors.bottom: parent.bottom
                                 anchors.topMargin: 2
                                 anchors.bottomMargin: 2
+                            }
+                        }
+                    }
+
+                    DelegateChoice {
+                        roleValue: "LineEdit";
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 20
+                            XsStringAttributeControl {
+                                anchors.fill: parent
                             }
                         }
                     }

@@ -158,9 +158,7 @@ void ShotBrowser::update_playlist_versions(
                                 "PlaylistVersionConnection",
                                 JsonStore(order_filter),
                                 std::vector<std::string>({"sg_sort_order", "version"}),
-                                std::vector<std::string>({"sg_sort_order"}),
-                                1,
-                                4999);
+                                std::vector<std::string>({"sg_sort_order"}));
                             // update all PlaylistVersionConnection's with new sort_order.
                             for (const auto &i : order["data"]) {
                                 auto version_id = i.at("relationships")

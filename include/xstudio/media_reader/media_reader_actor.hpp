@@ -41,9 +41,9 @@ class GlobalMediaReaderActor : public caf::event_based_actor {
     caf::actor
     add_reader(const caf::actor &reader, const std::string &key, const bool preserve = true);
     [[nodiscard]] std::string
-    reader_key(const caf::uri &_uri, const caf::actor_addr &_key) const;
+    reader_key(const media::AVFrameID &mptr) const;
     caf::actor
-    get_reader(const caf::uri &_uri, const caf::actor_addr &_key, const std::string &hint = "");
+    get_reader(const media::AVFrameID &mptr);
     bool do_precache();
 
     void keep_cache_hot(

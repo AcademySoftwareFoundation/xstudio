@@ -46,7 +46,7 @@ int qtModifierToOurs(const Qt::KeyboardModifiers qt_modifiers) {
     return result;
 }
 
-Signature::InputType qtInputTypeToOurs(QInputDevice::DeviceType qt_inputType) {
+/*Signature::InputType qtInputTypeToOurs(QInputDevice::DeviceType qt_inputType) {
     Signature::InputType result;
 
     switch (qt_inputType) {
@@ -76,7 +76,7 @@ Signature::InputType qtInputTypeToOurs(QInputDevice::DeviceType qt_inputType) {
     }
 
     return result;
-}
+}*/
 
 Signature::PointerType qtPointerTypeToOurs(QPointingDevice::PointerType qt_pointerType) {
     Signature::PointerType result;
@@ -253,7 +253,10 @@ void QMLViewport::sendPointerEvent(EventType t, QMouseEvent *event, int force_mo
         renderer_actor ? renderer_actor->std_name() : "",
         std::make_pair(0, 0),
         PointerEvent::WheelDeltaType::NotSet,
-        Signature::InputType::Mouse, //qtInputTypeToOurs(event->deviceType()),
+        // Tablet pens must stay Stylus to match the stylus bindings; any
+        // other device (mouse, trackpad) drives the mouse bindings.
+        event->deviceType() == QInputDevice::DeviceType::Stylus ? Signature::InputType::Stylus
+                                                                : Signature::InputType::Mouse,
         (float)point.pressure(),
         (double)point.timestamp(),
         qtPointerTypeToOurs(point.device()->pointerType()));
