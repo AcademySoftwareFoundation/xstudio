@@ -158,6 +158,11 @@ if(WIN32)
 	get_target_property(_qmake_executable Qt6::qmake IMPORTED_LOCATION)
 	get_filename_component(_qt_bin_dir "${_qmake_executable}" DIRECTORY)
 	file(TO_NATIVE_PATH "${_qt_bin_dir}" _qt_bin_dir)
+	# The python module is built into bin/python/lib/pythonX.Y (see python_module).
+	if(NOT DEFINED Python_VERSION_MINOR)
+		find_package(Python COMPONENTS Interpreter)
+	endif()
+	set(XSTUDIO_PYTHONVP "python${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}")
 	configure_file(run_xstudio.bat.in ${CMAKE_BINARY_DIR}/run_xstudio.bat @ONLY)
 
 elseif(APPLE)

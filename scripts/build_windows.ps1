@@ -111,7 +111,7 @@ if (Test-Path Variable:PSNativeCommandUseErrorActionPreference) {
 }
 
 # vcpkg commit pinned by vcpkg.json "builtin-baseline". Keep the two in sync.
-$VCPKG_COMMIT = 'c2aeddd80357b17592e59ad965d2adf65a19b22f'
+$VCPKG_COMMIT = '9fa95bf687fa6ae7f2da0673a8067e5fc1515c27'
 $XSTUDIO_URL  = 'https://github.com/AcademySoftwareFoundation/xstudio.git'
 $VCPKG_URL    = 'https://github.com/microsoft/vcpkg.git'
 $MIN_FREE_GB  = 60

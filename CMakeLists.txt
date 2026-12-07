@@ -252,6 +252,35 @@ if (USE_VCPKG)
     if(PIP_RESULT)
       message(FATAL_ERROR "Failed to install python dependencies using pip.")
     endif()
+
+    # pip treats packages as installed even when their compiled modules were
+    # built for an older Python. That happens when a vcpkg update moves
+    # python3 to a new minor version: vcpkg leaves pip's files in place. If
+    # the compiled packages don't import, reinstall them for this Python.
+    execute_process(
+      COMMAND "${Python_EXECUTABLE}" -c "import opentimelineio.opentime, yaml, markupsafe, charset_normalizer, numpy"
+      RESULT_VARIABLE IMPORT_RESULT
+      OUTPUT_QUIET ERROR_QUIET
+    )
+    if(IMPORT_RESULT)
+      message(STATUS "Reinstalling python packages built for a different Python version")
+      # Reinstall the versions already installed, so they stay consistent
+      # with the packages that depend on them.
+      execute_process(
+        COMMAND "${Python_EXECUTABLE}" -c "from importlib.metadata import version as v; print(';'.join(p + '==' + v(p) for p in ('opentimelineio', 'pyyaml', 'markupsafe', 'charset_normalizer', 'numpy')))"
+        OUTPUT_VARIABLE _xstudio_compiled_pkgs
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+      execute_process(
+        COMMAND "${Python_EXECUTABLE}" -m pip install --force-reinstall --no-deps ${_xstudio_compiled_pkgs}
+        RESULT_VARIABLE PIP_RESULT
+      )
+      if(PIP_RESULT)
+        message(FATAL_ERROR "Failed to reinstall python dependencies using pip.")
+      endif()
+    endif()
+    unset(_xstudio_compiled_pkgs)
   endif()
 
 else()
