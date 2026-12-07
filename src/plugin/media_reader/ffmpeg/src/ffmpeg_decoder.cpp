@@ -10,6 +10,11 @@
 #include "videotoolbox_mode.hpp"
 #endif
 
+#ifdef XSTUDIO_HAS_MEDIA_FOUNDATION
+#include "ffmpeg_stream_media_foundation.hpp"
+#include "media_foundation_mode.hpp"
+#endif
+
 #ifdef __GNUC__ // Check if GCC compiler is being used
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
@@ -98,6 +103,27 @@ void FFMpegDecoder::open_handles() {
                     !avcodec_find_decoder(
                         av_format_ctx_->streams[i]->codecpar->codec_id)) {
                     streams_[i] = videotoolbox_stream;
+                    continue;
+                }
+            }
+#endif
+#ifdef XSTUDIO_HAS_MEDIA_FOUNDATION
+            const auto mf_mode =
+                media_foundation_mode_from_string(prefs_.value("media_foundation", "off"));
+            if (av_format_ctx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+                mf_mode != MediaFoundationMode::Off) {
+                auto mf_stream = std::make_shared<FFMpegStreamMediaFoundation>(
+                    av_format_ctx_,
+                    av_format_ctx_->streams[i],
+                    i,
+                    ffmpeg_threads,
+                    movie_file_path_,
+                    mf_mode);
+
+                if (mf_stream->available() ||
+                    (mf_mode == MediaFoundationMode::Only && mf_stream->eligible()) ||
+                    !avcodec_find_decoder(av_format_ctx_->streams[i]->codecpar->codec_id)) {
+                    streams_[i] = mf_stream;
                     continue;
                 }
             }
@@ -334,30 +360,45 @@ int64_t FFMpegDecoder::decode_next_frame() {
 }
 
 int FFMpegDecoder::send_packet() {
-#ifdef XSTUDIO_HAS_VIDEOTOOLBOX
+#if defined(XSTUDIO_HAS_VIDEOTOOLBOX) || defined(XSTUDIO_HAS_MEDIA_FOUNDATION)
     try {
         return decode_stream_->send_packet(avc_packet_);
-    } catch (const videotoolbox_fallback_error &e) {
-        const int stream_index = decode_stream_->stream_index();
-        const auto frame_rate  = decode_stream_->frame_rate();
-        const auto stream      = av_format_ctx_->streams[stream_index];
-
-        spdlog::warn(
-            "{}: VideoToolbox can't decode this {} video ({}); using FFmpeg's decoder",
-            movie_file_path_,
-            avcodec_get_name(stream->codecpar->codec_id),
-            e.what());
-
-        auto software_stream = std::make_shared<FFMpegStream>(
-            av_format_ctx_, stream, stream_index, ffmpeg_threads, movie_file_path_);
-        software_stream->set_virtual_frame_rate(frame_rate);
-        streams_[stream_index] = software_stream;
-        decode_stream_         = std::move(software_stream);
-        return decode_stream_->send_packet(avc_packet_);
     }
+#ifdef XSTUDIO_HAS_VIDEOTOOLBOX
+    catch (const videotoolbox_fallback_error &e) {
+        return fall_back_to_ffmpeg_decoder("VideoToolbox", e.what());
+    }
+#endif
+#ifdef XSTUDIO_HAS_MEDIA_FOUNDATION
+    catch (const media_foundation_fallback_error &e) {
+        return fall_back_to_ffmpeg_decoder("Media Foundation", e.what());
+    }
+#endif
 #else
     return decode_stream_->send_packet(avc_packet_);
 #endif
+}
+
+// A platform decoder found, once packets arrived, that it can't decode the
+// stream: swap in FFmpeg's decoder and send it the packet instead.
+int FFMpegDecoder::fall_back_to_ffmpeg_decoder(const char *backend, const char *reason) {
+    const int stream_index = decode_stream_->stream_index();
+    const auto frame_rate  = decode_stream_->frame_rate();
+    const auto stream      = av_format_ctx_->streams[stream_index];
+
+    spdlog::warn(
+        "{}: {} can't decode this {} video ({}); using FFmpeg's decoder",
+        movie_file_path_,
+        backend,
+        avcodec_get_name(stream->codecpar->codec_id),
+        reason);
+
+    auto software_stream = std::make_shared<FFMpegStream>(
+        av_format_ctx_, stream, stream_index, ffmpeg_threads, movie_file_path_);
+    software_stream->set_virtual_frame_rate(frame_rate);
+    streams_[stream_index] = software_stream;
+    decode_stream_         = std::move(software_stream);
+    return decode_stream_->send_packet(avc_packet_);
 }
 
 xstudio::utility::Timecode FFMpegDecoder::first_frame_timecode() {

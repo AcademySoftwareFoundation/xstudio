@@ -21,7 +21,20 @@
 					"options": ["off", "prefer", "only"],
 					"context": ["APPLICATION"],
 					"category": "Playback",
-					"display_name": "VideoToolbox Decoding (macOS)"
+					"display_name": "VideoToolbox Decoding (macOS)",
+					"platform": "macos"
+				},
+				"media_foundation": {
+					"path": "/plugin/media_reader/FFMPEG/media_foundation",
+					"default_value": "prefer",
+					"description": "Windows only. Decode H.264 and HEVC video with the Windows Media Foundation decoders, on the GPU where possible. HEVC needs the 'HEVC Video Extensions' from the Microsoft Store. 'prefer' falls back to FFmpeg's own decoder when Media Foundation can't decode a stream; 'only' reports an error instead; 'off' always uses FFmpeg's decoder. Applies to media loaded after the change.",
+					"value": "prefer",
+					"datatype": "multichoice string",
+					"options": ["off", "prefer", "only"],
+					"context": ["APPLICATION"],
+					"category": "Playback",
+					"display_name": "Media Foundation Decoding (Windows)",
+					"platform": "mswin"
 				},
 				"supported": {
 					"path": "/plugin/media_reader/FFMPEG/supported",

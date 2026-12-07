@@ -58,4 +58,16 @@ if(APPLE)
 	)
 endif()
 
+if(WIN32)
+	add_subdirectory(windows)
+	target_include_directories(${PROJECT_NAME} PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/windows
+	)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE XSTUDIO_HAS_MEDIA_FOUNDATION=1)
+	target_link_libraries(${PROJECT_NAME}
+		PRIVATE
+			xstudio::media_reader::ffmpeg_windows
+	)
+endif()
+
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_DEPENDS_NO_SHARED true)

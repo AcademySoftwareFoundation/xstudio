@@ -55,6 +55,7 @@ class FFMpegDecoder {
     int64_t decode_and_store_next_frame();
     int64_t decode_next_frame();
     int send_packet();
+    int fall_back_to_ffmpeg_decoder(const char *backend, const char *reason);
 
     ImageBufPtr get_frame_and_release_from_mini_cache(const int frame_num);
 

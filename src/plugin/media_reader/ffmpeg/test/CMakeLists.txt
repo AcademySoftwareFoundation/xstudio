@@ -37,3 +37,33 @@ target_compile_definitions(ffmpeg_test
 add_test(ffmpeg_tests ffmpeg_test)
 
 set_target_properties(ffmpeg_test PROPERTIES LINK_DEPENDS_NO_SHARED true)
+
+if(WIN32)
+	# Media Foundation decode backend. MfDecoder isn't exported from the plugin,
+	# so the test links its static library directly.
+	add_executable(media_foundation_test media_foundation_test.cpp)
+	default_options_gtest(media_foundation_test)
+	target_link_libraries(media_foundation_test
+		PUBLIC
+			xstudio::media_reader::ffmpeg
+			xstudio::media_reader::ffmpeg_windows
+			xstudio::media_reader
+			xstudio::utility
+			fmt::fmt
+			${GTEST_LDFLAGS}
+			${FFMPEG_LIBRARIES}
+	)
+	target_include_directories(media_foundation_test
+		PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR}/../src
+			${CMAKE_CURRENT_SOURCE_DIR}/../src/windows
+			${FFMPEG_INCLUDE_DIRS}
+	)
+	target_link_directories(media_foundation_test PRIVATE ${FFMPEG_LIBRARY_DIRS})
+	# Override at run time with XSTUDIO_MF_TEST_MEDIA_DIR / XSTUDIO_MF_VARIANTS_DIR.
+	target_compile_definitions(media_foundation_test
+		PRIVATE MF_TEST_MEDIA_DIR="${CMAKE_BINARY_DIR}/test_media/media_foundation"
+		PRIVATE MF_VARIANTS_DIR="${CMAKE_BINARY_DIR}/test_media/media_foundation_variants"
+	)
+	add_test(media_foundation_tests media_foundation_test)
+endif()
