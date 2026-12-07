@@ -2,6 +2,9 @@
 from xstudio.api.session.playlist.timeline.item import Item
 from xstudio.api.session.media.media import Media
 from xstudio.core import get_media_atom
+from xstudio.core import link_media_atom
+from xstudio.core import Uuid
+from xstudio.core import actor
 
 class Clip(Item):
     """Timeline object."""
@@ -32,3 +35,17 @@ class Clip(Item):
             return None
 
         return Media(self.connection, m.actor, m.uuid)
+
+    @media.setter
+    def media(self, new_media):
+        """Set media.
+
+        Args:
+            new_media(Media): Set media item linked to clip.
+        """
+        if not isinstance(new_media, actor) and not isinstance(new_media, Uuid):
+            new_media = new_media.uuid_actor()
+
+        self.connection.request_receive(self.remote, link_media_atom(), new_media)
+
+        

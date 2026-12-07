@@ -89,6 +89,7 @@ void py_config::add_atoms() {
     ADD_ATOM(xstudio::timeline, item_selection_atom);
     ADD_ATOM(xstudio::timeline, item_type_atom);
     ADD_ATOM(xstudio::timeline, audio_mode_atom);
+    ADD_ATOM(xstudio::timeline, link_media_atom);
 
     ADD_ATOM(xstudio::thumbnail, cache_path_atom);
     ADD_ATOM(xstudio::thumbnail, cache_stats_atom);
