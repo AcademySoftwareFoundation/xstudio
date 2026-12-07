@@ -21,6 +21,7 @@ Covers changes after commit `bb05faa3a57ac9fd8854e1b9a62c2c657f859498`.
 
 ### Changed
 
+- Internal rendering code refactored to support graphics backends other than OpenGL, preparing for future Metal and Vulkan implementations without changing current user-facing behaviour.
 - Improved audio playback with mixed-rate video and audio sources in timelines.
 - Shift+Up/Down extends or contracts the current selection globally and scrolls it into view.
 - Compare modes can be assigned hotkeys.
