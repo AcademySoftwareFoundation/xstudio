@@ -243,15 +243,20 @@ Rectangle{
         if (currentLayout !== "Present") {
             menuBarVisible = true
         } else {
-            menuBarVisible = elementsVisible
+            // kenmcgaugh: ommenting this out because we want to
+            // to force the menu bar off in presentation mode
+            //menuBarVisible = elementsVisible
+            menuBarVisible = false
         }
     }
 
     property bool elementsVisible: true
     onElementsVisibleChanged: {
-        if(currentLayout == "Present") {
-            menuBarVisible = elementsVisible
-        }
+        // kenmcgaugh: commenting this out because we
+        // want to keep menu bar state unchanged
+        //if(currentLayout == "Present") {
+        //    menuBarVisible = elementsVisible
+        //}
 
         if (typeof forceHideTabs !== "undefined") {
             if(elementsVisible && tabBarVisible){

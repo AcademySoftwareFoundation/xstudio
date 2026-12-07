@@ -51,6 +51,16 @@
 				"category": "Interface",
 				"display_name": "UI Text Brightness"
 			},
+			"present_fullscreen": {
+				"path": "/ui/qml/present_fullscreen",
+				"default_value": false,
+				"description": "Use fullscreen for presentation mode.",
+				"value": false,
+				"datatype": "bool",
+				"context": ["QML_UI"],
+				"category": "Interface",
+				"display_name": "Fullscreen Presentation"
+			},
 			"custom_help_menu": {
 				"path": "/ui/qml/custom_help_menu",
 				"default_value": {"title": "", "url": ""},
@@ -279,7 +289,7 @@
 																"left"
 															]
 														],
-														"infoBarVisible": false,
+														"infoBarVisible": true,
 														"tabBarVisible": false
 													}
 												}
@@ -343,7 +353,8 @@
 														{
 															"tab_view": "Viewport",
 															"user_data": {
-																"infoBarVisible": false
+																"infoBarVisible": true,
+																"actionBarVisible": false
 															}
 														}
 													],
@@ -418,7 +429,7 @@
 																				"left"
 																			]
 																		],
-																		"infoBarVisible": false
+																		"infoBarVisible": true
 																	}
 																}
 															],
@@ -520,7 +531,8 @@
 																"left"
 															]
 														],
-														"infoBarVisible": false,
+														"infoBarVisible": true,
+														"actionBarVisible": false,
 														"tabBarVisible": false
 													}
 												}
@@ -584,7 +596,8 @@
 														{
 															"tab_view": "Viewport",
 															"user_data": {
-																"infoBarVisible": false
+																"infoBarVisible": true,
+																"actionBarVisible": true
 															}
 														}
 													],
@@ -659,7 +672,7 @@
 																				"left"
 																			]
 																		],
-																		"infoBarVisible": false
+																		"infoBarVisible": true
 																	}
 																}
 															],
