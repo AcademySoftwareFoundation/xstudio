@@ -113,7 +113,6 @@ class OnScreenVersionName(HUDPlugin):
         # the following calls mean that these attributes get controls in
         # the settings dialog for thie HUD, accessed via the cog icon next to
         # the item in the HUD pop-up menu
-        self.add_hud_settings_attribute(self.index_into_data)
         self.add_hud_settings_attribute(self.font_size)
         self.add_hud_settings_attribute(self.hide_timeout)
         self.add_hud_settings_attribute(self.auto_hide)
