@@ -22,7 +22,7 @@ class OpenGLShader : public viewport::GPUShader {
   public:
     OpenGLShader(utility::Uuid id, std::string code)
         : viewport::GPUShader(id, viewport::GraphicsAPI::OpenGL),
-          shader_code_(std::move(code)) {}
+          shader_code_(code) {}
 
     [[nodiscard]] const std::string &shader_code() const { return shader_code_; }
 
@@ -60,10 +60,6 @@ class GLShaderProgram {
 
   private:
     [[nodiscard]] bool is_colour_op_shader_source(const std::string &shader_code) const;
-
-    void inject_colour_ops(
-        const std::vector<std::string> &colour_operations_shaders,
-        std::string main_display_shader);
 
     int get_param_location(const std::string &param_name);
     std::map<std::string, int> locations_;

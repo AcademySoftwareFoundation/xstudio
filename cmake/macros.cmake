@@ -38,6 +38,9 @@ macro(default_compile_options name)
 		PRIVATE ROOT_DIR=\"${ROOT_DIR}\"
 		PRIVATE $<$<CONFIG:Debug>:XSTUDIO_DEBUG=1>
 		$<$<PLATFORM_ID:Windows>:WIN32_LEAN_AND_MEAN>
+		$<$<STREQUAL:${XSTUDIO_GRAPHICS_API},OpenGL>:__xstudio_opengl__>
+		$<$<STREQUAL:${XSTUDIO_GRAPHICS_API},Metal>:__xstudio_metal__>
+		$<$<STREQUAL:${XSTUDIO_GRAPHICS_API},Vulkan>:__xstudio_vulkan__>
 	)
 endmacro()
 
@@ -179,13 +182,23 @@ macro(default_plugin_options name)
 
 	find_package(spdlog CONFIG REQUIRED)
 	default_compile_options(${name})
+
+	if (${XSTUDIO_GRAPHICS_API} STREQUAL "OpenGL")
+		set(graphics_src_dir opengl)
+	elseif (${XSTUDIO_GRAPHICS_API} STREQUAL "Metal")
+		set(graphics_src_dir metal)
+	elseif (${XSTUDIO_GRAPHICS_API} STREQUAL "Vulkan")
+		set(graphics_src_dir vulkan)
+	endif()
+
 	target_include_directories(${name}
 	    PUBLIC
 	        $<BUILD_INTERFACE:${ROOT_DIR}/include>
 	        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/gen-include>
 	        # $<INSTALL_INTERFACE:include>
 	    PRIVATE
-	        ${CMAKE_CURRENT_SOURCE_DIR}/src
+	        ${CMAKE_CURRENT_SOURCE_DIR}
+			${CMAKE_CURRENT_SOURCE_DIR}/${graphics_src_dir}
 	    SYSTEM PUBLIC
 	    	$<BUILD_INTERFACE:${ROOT_DIR}/extern/include>
 	)
@@ -416,11 +429,42 @@ macro(create_plugin_with_alias NAME ALIASNAME VERSION DEPS)
 
 	project(${NAME} VERSION ${VERSION} LANGUAGES CXX)
 
-	file(GLOB SOURCES  ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+	file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+
+	file(GLOB_RECURSE QT_RESOURCE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/*.qrc)
+
+	if (QT_RESOURCE_FILES)
+		qt6_add_resources(SOURCES ${QT_RESOURCE_FILES})
+	endif()
+
+	# check for additional arg with extra .cpp source files that aren'targe
+	# in CMAKE_CURRENT_SOURCE_DIR (e.g. annotation plugin)
+	set(extra_args ${ARGN})
+	list(LENGTH extra_args extra_count)
+	if (${extra_count} GREATER 0)
+		list(GET extra_args 0 optional_arg)
+		message("EXTRA SOURCES for ${NAME} : ${extra_args}")
+		list(APPEND SOURCES ${extra_args})
+	endif()
+
+	if (${XSTUDIO_GRAPHICS_API} STREQUAL "OpenGL")
+		set(graphics_src_dir opengl)
+	elseif (${XSTUDIO_GRAPHICS_API} STREQUAL "Metal")
+		set(graphics_src_dir metal)
+	elseif (${XSTUDIO_GRAPHICS_API} STREQUAL "Vulkan")
+		set(graphics_src_dir vulkan)
+	endif()
+
+	file(GLOB GPU_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/${graphics_src_dir}/*.cpp)
+	list(APPEND SOURCES ${GPU_SOURCES})
 
 	add_library(${PROJECT_NAME} SHARED ${SOURCES})
 	add_library(${ALIASNAME} ALIAS ${PROJECT_NAME})
 	default_plugin_options(${PROJECT_NAME})
+
+	target_include_directories(${PROJECT_NAME}
+		PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/${graphics_src_dir}  # Include the graphics api directory
+	)
 
 	target_link_libraries(${PROJECT_NAME}
 		PUBLIC ${DEPS}
@@ -430,6 +474,25 @@ macro(create_plugin_with_alias NAME ALIASNAME VERSION DEPS)
 
 endmacro()
 
+macro(create_plugin_width_qt_component PROJ_NAME ALIASNAME VERSION DEPS EXTRA_SOURCES QML_MODULE_NAME QML_SOURCES)
+
+	set(CMAKE_INCLUDE_CURRENT_DIR ON)
+	set(CMAKE_AUTOMOC ON)
+	set(CMAKE_AUTORCC ON)
+
+	create_plugin_with_alias(${PROJ_NAME} ${ALIASNAME} ${VERSION} "${DEPS}" "${EXTRA_SOURCES}")
+
+	qt_add_qml_module(${PROJECT_NAME}
+		URI ${QML_MODULE_NAME}
+		VERSION 1.0
+		NO_GENERATE_PLUGIN_SOURCE 
+		NO_PLUGIN_OPTIONAL 
+		RESOURCE_PREFIX /
+		PLUGIN_TARGET ${PROJECT_NAME}	
+		QML_FILES ${QML_SOURCES}
+	)
+
+endmacro()
 
 macro(create_component NAME VERSION DEPS)
 	create_component_with_alias(${NAME} xstudio::${NAME} ${VERSION} "${DEPS}")
@@ -440,7 +503,7 @@ macro(create_component_with_alias NAME ALIASNAME VERSION DEPS)
 
 	project(${NAME} VERSION ${VERSION} LANGUAGES CXX)
 
-	file(GLOB SOURCES  ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/*.proto)
+	file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.mm ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/*.proto)
 
 	add_library(${PROJECT_NAME} SHARED ${SOURCES})
 	add_library(${ALIASNAME} ALIAS ${PROJECT_NAME})
@@ -654,7 +717,12 @@ macro(create_qml_component_with_alias NAME ALIASNAME VERSION DEPS EXTRAMOC)
 
 	project(${NAME}_qml VERSION ${VERSION} LANGUAGES CXX)
 
-	file(GLOB SOURCES  ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+	file(GLOB SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+
+	if (${XSTUDIO_GRAPHICS_API} STREQUAL "Metal")
+		file(GLOB MMSOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.mm)
+		list(APPEND SOURCES ${MMSOURCES})
+	endif()
 
 	# add MOCS
 	SET(MOCSRC "${EXTRAMOC}")

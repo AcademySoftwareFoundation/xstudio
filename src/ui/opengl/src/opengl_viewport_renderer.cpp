@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+#ifdef __apple__
+#include <OpenGL/gl3.h>
+#else
+#include <GL/glew.h>
+#include <GL/gl.h>
+#endif
+
 #include "xstudio/media_reader/media_reader.hpp"
 #include "xstudio/ui/opengl/no_image_shader_program.hpp"
 #include "xstudio/ui/opengl/shader_program_base.hpp"
@@ -235,14 +242,51 @@ void OpenGLViewportRenderer::clear_viewport_area(
     glDisable(GL_SCISSOR_TEST);
 }
 
+void OpenGLViewportRenderer::store_client_state() {
+    //glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
+}
+
+
+void OpenGLViewportRenderer::restore_client_state() {
+   //glPopClientAttrib();
+}
+
+void OpenGLViewportRenderer::set_depth(const float depth) {
+
+    // if depth is not set lets not bother clearing the Z depth of the viewport
+    if (depth == 0.0f)
+        return;
+
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(
+        viewport_coords_in_window()[0],
+        viewport_coords_in_window()[1],
+        viewport_coords_in_window()[2],
+        viewport_coords_in_window()[3]);
+
+    // note: in terms of OpenGL depth depth ordering seems to be reversed when
+    // it comes to QML scene graph. Remember we draw viewport first and then
+    // the UI is drawn afterwards (so that menus etc. can be drawn on-top of
+    // the viewport). Setting viewport Z as positive so that the rest of the
+    // UI draws UNDERNEATH it does not work here as expected unless I negate
+    // the Z value when setting clear depth. This may be a graphics convention
+    // (where further from camera means Z is a higher (more positive) number)
+    glClearDepth(-depth);
+
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    glClearDepth(0.0f);
+}
+
+
 void OpenGLViewportRenderer::render(
+    viewport::RendererInterfacePtr &renderer_interface,
     const media_reader::ImageBufDisplaySetPtr &images,
     const Imath::M44f &window_to_viewport_matrix,
     const Imath::M44f &viewport_to_image_space,
     const Imath::V2i &window_size,
     const float device_pixel_ratio,
     const std::vector<plugin::ViewportOverlayRendererPtr> &overlay_renderers) {
-
 
     int skip_rows, skip_pixels, row_length, alignment;
     float depth_clear;
@@ -252,7 +296,7 @@ void OpenGLViewportRenderer::render(
     glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
     glGetFloatv(GL_DEPTH_CLEAR_VALUE, &depth_clear);
 
-    init();
+    init(renderer_interface);
 
     // auto t0 = utility::clock::now();
 
@@ -331,9 +375,12 @@ void OpenGLViewportRenderer::render(
     glEnable(GL_SCISSOR_TEST);
     // Some plugins want to draw on the whole viewport canvas (not over a particular
     // image)
+    viewport::RendererInterfacePtr dummy_interface;
+
     for (auto orf : overlay_renderers) {
 
         orf->render_viewport_overlay(
+            dummy_interface,
             window_to_viewport_matrix,
             viewport_to_image_space,
             images,
@@ -437,8 +484,11 @@ void OpenGLViewportRenderer::__draw_per_image_overlays(
     before the image but we have no alpha channel, we still call its render function here */
     if (target_image) {
 
+        viewport::RendererInterfacePtr dummy_interface;
+
         for (auto &orf : overlay_renderers) {
             orf->render_image_overlay(
+                dummy_interface,
                 window_to_viewport_matrix,
                 to_image_matrix,
                 abs(viewport_du_dx),
@@ -593,7 +643,7 @@ void OpenGLViewportRenderer::init_shader_uniforms(
     }
 }
 
-void OpenGLViewportRenderer::pre_init() { resources_->init(); }
+void OpenGLViewportRenderer::pre_init(RendererInterfacePtr &renderer_interface) { resources_->init(); }
 
 OpenGLViewportRenderer::SharedResources::SharedResources(const utility::JsonStore &prefs) {
 

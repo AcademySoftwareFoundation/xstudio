@@ -36,12 +36,19 @@ class ViewportRenderer {
      *  an active OpenGL context)
      */
     virtual void render(
+        RendererInterfacePtr &renderer_interface,
         const media_reader::ImageBufDisplaySetPtr &images,
         const Imath::M44f &window_to_viewport_matrix,
         const Imath::M44f &viewport_to_image_matrix,
         const Imath::V2i &window_size,
         const float device_pixel_ratio,
         const std::vector<plugin::ViewportOverlayRendererPtr> &overlay_renderers) = 0;
+
+    virtual void set_depth(const float depth) = 0;
+
+    virtual void store_client_state() {}
+
+    virtual void restore_client_state() {}
 
     void
     set_pre_renderer_hooks(const std::map<utility::Uuid, plugin::GPUPreDrawHookPtr> &hooks) {
@@ -59,9 +66,9 @@ class ViewportRenderer {
              {CubicWhenZoomedOut, "Cubic", "Cubic", false}*/
     };
 
-    void init() {
+    void init(RendererInterfacePtr &renderer_interface) {
         if (!done_init_) {
-            pre_init();
+            pre_init(renderer_interface);
             done_init_ = true;
         }
     }
@@ -95,7 +102,7 @@ class ViewportRenderer {
      *  @details Carry out first time render one-shot initialisation of any member
      * data or other state/data initialisation of graphics resources
      */
-    virtual void pre_init() = 0;
+    virtual void pre_init(RendererInterfacePtr &renderer_interface) = 0;
 
     std::map<utility::Uuid, plugin::GPUPreDrawHookPtr> pre_render_gpu_hooks_;
 

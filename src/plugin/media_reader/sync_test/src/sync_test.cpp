@@ -11,6 +11,7 @@
 #include <ImfRgbaFile.h>
 
 #include "sync_test.hpp"
+#include "sync_test_unpack_shader.hpp"
 
 #include "xstudio/media_reader/media_reader.hpp"
 #include "xstudio/ui/opengl/shader_program_base.hpp"
@@ -23,77 +24,28 @@ using namespace xstudio::utility;
 namespace fs = std::filesystem;
 
 namespace {
+    static Uuid shader_uuid{"6f8a467e-84c7-4fda-8f71-7375a740ec78"};
+    static ui::viewport::GPUShaderPtr sync_test_shader(new AudioSyncTestPixelUnpackShader(shader_uuid));
 
-static Uuid shader_uuid{"6f8a467e-84c7-4fda-8f71-7375a740ec78"};
+    static const Uuid s_plugin_uuid{"42c9b9aa-c657-4ca9-88df-2381272e43a6"};
 
-static std::string shader{R"(
-#version 410 core
-uniform int width;
-uniform int height;
-uniform int bar_x;
-uniform int bar_y_px;
-uniform int bar_height_px;
-uniform int bar2_y;
-uniform bool ping;
-
-vec2 get_image_data_2floats(int byte_address);
-
-vec4 fetch_rgba_pixel(ivec2 image_coord)
-{
-    if (image_coord.x < 0 || image_coord.x >= width) return vec4(0.0,0.0,0.0,0.0);
-    if (image_coord.y < 0 || image_coord.y >= height) return vec4(0.0,0.0,0.0,0.0);
-
-    int pixel_address_bytes = (image_coord.x + image_coord.y*width)*8;
-    vec2 pixRG = get_image_data_2floats(pixel_address_bytes);
-    vec2 pixBA = get_image_data_2floats(pixel_address_bytes+4);
-    vec4 col = vec4(pixRG, pixBA)*0.8;
-
-    int y0 = bar_y_px;
-    int y1 = y0 + bar_height_px;
-    if (image_coord.y >= y0 && image_coord.y < y1 && image_coord.x < bar_x) {
-        vec3 bar_col = vec3(0.8, 0.8, 0.8);
-        col.rgb = mix(col.rgb, bar_col, 0.8);
-    }
-    if (image_coord.y >= 70 && image_coord.y < bar2_y && image_coord.x >= 1520 && image_coord.x < 1650) {
-        vec3 bar_col = vec3(0.8, 0.8, 0.8);
-        col.rgb = mix(col.rgb, bar_col, 0.8);
-    }
-    if (ping) {
-        if ((image_coord.y > 20 && image_coord.y < 30) ||
-            (image_coord.y > 540 && image_coord.y < 550) ||
-            (image_coord.y > 1060 && image_coord.y < 1070)) {
-            vec3 bar_col = vec3(0.8, 0.8, 0.8);
-            col.rgb = mix(col.rgb, bar_col, 0.8);
-        }
+    std::string sync_test_exr_path_24fps() {
+        return xstudio_resources_dir("images/sync_test_card_24fps.exr");
     }
 
-    return col;
-}
+    std::string sync_test_exr_path_60fps() {
+        return xstudio_resources_dir("images/sync_test_card_60fps.exr");
+    }
 
-)"};
+    constexpr int kAudioSampleRate = 48000;
+    constexpr int kAudioChannels   = 2;
 
-static ui::viewport::GPUShaderPtr
-    pixel_unpack_shader(new ui::opengl::OpenGLShader(shader_uuid, shader));
-
-static const Uuid s_plugin_uuid{"42c9b9aa-c657-4ca9-88df-2381272e43a6"};
-
-std::string sync_test_exr_path_24fps() {
-    return xstudio_resources_dir("images/sync_test_card_24fps.exr");
-}
-
-std::string sync_test_exr_path_60fps() {
-    return xstudio_resources_dir("images/sync_test_card_60fps.exr");
-}
-
-constexpr int kAudioSampleRate = 48000;
-constexpr int kAudioChannels   = 2;
-
-int samples_per_frame(const utility::FrameRate &rate) {
-    const utility::FrameRate r =
-        rate.count() ? rate : utility::FrameRate(timebase::k_flicks_24fps);
-    const double frame_seconds = r.to_seconds();
-    return std::max(1, int(std::lround(double(kAudioSampleRate) * frame_seconds)));
-}
+    int samples_per_frame(const utility::FrameRate &rate) {
+        const utility::FrameRate r =
+            rate.count() ? rate : utility::FrameRate(timebase::k_flicks_24fps);
+        const double frame_seconds = r.to_seconds();
+        return std::max(1, int(std::lround(double(kAudioSampleRate) * frame_seconds)));
+    }
 
 } // namespace
 
@@ -137,7 +89,7 @@ ImageBufPtr SyncTestImageReader::image(const media::AVFrameID &mptr) {
         jsn["width"]  = w;
         jsn["height"] = h;
 
-        bg_exr = ImageBufPtr(new ImageBuffer(shader_uuid, jsn));
+        bg_exr = ImageBufPtr(new ImageBuffer(jsn));
 
         bg_exr->allocate(w*h*4*sizeof(half));
         Imf::Rgba *buf = reinterpret_cast<Imf::Rgba *>(bg_exr->buffer());
@@ -145,7 +97,7 @@ ImageBufPtr SyncTestImageReader::image(const media::AVFrameID &mptr) {
         exr.setFrameBuffer(buf - dw.min.x - dw.min.y * w, 1, w);
         exr.readPixels(dw.min.y, dw.max.y);
 
-        bg_exr->set_shader(pixel_unpack_shader);
+        bg_exr->set_shader(sync_test_shader);
         bg_exr->set_has_alpha(true);
         bg_exr->set_image_dimensions(
             Imath::V2i(w, h),

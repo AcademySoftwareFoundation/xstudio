@@ -47,12 +47,19 @@ class OpenGLViewportRenderer : public viewport::ViewportRenderer {
     ~OpenGLViewportRenderer() override;
 
     void render(
+        viewport::RendererInterfacePtr &renderer_interface,
         const media_reader::ImageBufDisplaySetPtr &images,
         const Imath::M44f &window_to_viewport_matrix,
         const Imath::M44f &viewport_to_image_matrix,
         const Imath::V2i &window_size,
         const float device_pixel_ratio,
         const std::vector<plugin::ViewportOverlayRendererPtr> &overlay_renderers) override;
+
+    void set_depth(const float depth) override;
+
+    void store_client_state() override;
+
+    void restore_client_state() override;
 
     virtual void draw_image(
         const media_reader::ImageBufPtr &image_to_be_drawn,
@@ -92,7 +99,7 @@ class OpenGLViewportRenderer : public viewport::ViewportRenderer {
         const float device_pixel_ratio,
         const std::vector<plugin::ViewportOverlayRendererPtr> &overlay_renderers);
 
-    void pre_init() override;
+    void pre_init(viewport::RendererInterfacePtr &renderer_interface) override;
 
     bool activate_shader(
         const viewport::GPUShaderPtr &image_buffer_unpack_shader,

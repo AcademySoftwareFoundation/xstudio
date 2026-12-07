@@ -9,6 +9,7 @@
 #include <string>
 
 #include "openimageio.hpp"
+#include "oiio_pixel_unpack_shader.hpp"
 #include "xstudio/media_reader/media_reader.hpp"
 #include "xstudio/utility/helpers.hpp"
 #include "xstudio/ui/opengl/shader_program_base.hpp"
@@ -79,72 +80,13 @@ enum ImageType {
  */
 enum class Channel { RED, GREEN, BLUE, ALPHA };
 
-// Supports: 8-bit, 16-bit UINT, 16-bit HALF, float32
-static std::string oiio_shader_code{R"(
-#version 410 core
-uniform int width;
-uniform int height;
-uniform int bytes_per_channel;  // 1=8bit, 2=16bit, 4=float
-uniform int is_half_float;      // 0=UINT16, 1=HALF float
-uniform int has_alpha;          // 0=no alpha, 1=has alpha
-uniform int channel_r_start;
-uniform int channel_g_start;
-uniform int channel_b_start;
-uniform int channel_a_start;
-
-// Forward declarations
-int get_image_data_1byte(int byte_address);
-int get_image_data_2bytes(int byte_address);
-vec2 get_image_data_2floats(int byte_address);
-float get_image_data_float32(int byte_address);
-
-vec4 fetch_rgba_pixel(ivec2 image_coord)
-{
-    float R = 0.0f, G = 0.0f, B = 0.0f, A = 1.0f;
-
-    int r_coord = (image_coord.x + image_coord.y * width) * bytes_per_channel + channel_r_start;
-    int g_coord = (image_coord.x + image_coord.y * width) * bytes_per_channel + channel_g_start;
-    int b_coord = (image_coord.x + image_coord.y * width) * bytes_per_channel + channel_b_start;
-    int a_coord = (image_coord.x + image_coord.y * width) * bytes_per_channel + channel_a_start;
-
-    if (bytes_per_channel == 1) {
-        R = get_image_data_1byte(r_coord) / 255.0;
-        G = get_image_data_1byte(g_coord) / 255.0;
-        B = get_image_data_1byte(b_coord) / 255.0;
-        if (has_alpha == 1) A = get_image_data_1byte(a_coord) / 255.0;
-    }
-    else if (bytes_per_channel == 2) {
-        if (is_half_float == 1) {
-            R = get_image_data_2floats(r_coord).x;
-            G = get_image_data_2floats(g_coord).x;
-            B = get_image_data_2floats(b_coord).x;
-            if (has_alpha == 1) A = get_image_data_2floats(a_coord).x;
-        }
-        else {
-            R = get_image_data_2bytes(r_coord) / 65535.0;
-            G = get_image_data_2bytes(g_coord) / 65535.0;
-            B = get_image_data_2bytes(b_coord) / 65535.0;
-            if (has_alpha == 1) A = get_image_data_2bytes(a_coord) / 65535.0;
-        }
-    }
-    else if (bytes_per_channel == 4) {
-        R = get_image_data_float32(r_coord);
-        G = get_image_data_float32(g_coord);
-        B = get_image_data_float32(b_coord);
-        if (has_alpha == 1) A = get_image_data_float32(a_coord);
-    }
-
-    return vec4(R, G, B, A);
-}
-)"};
-
-static ui::viewport::GPUShaderPtr
-    oiio_shader(new ui::opengl::OpenGLShader(myshader_uuid, oiio_shader_code));
 
 } // namespace
 
 OIIOMediaReader::OIIOMediaReader(const utility::JsonStore &prefs) : MediaReader("OIIO", prefs) {
     update_preferences(prefs);
+    oiio_shader_.reset(new OIIOPixelUnpackShader(myshader_uuid));
+
 }
 
 void OIIOMediaReader::update_preferences(const utility::JsonStore &prefs) {
@@ -783,9 +725,9 @@ ImageBufPtr OIIOMediaReader::image(const media::AVFrameID &mptr) {
             spec.get_int_attribute("oiio:BitsPerSample", bytes_per_channel * 8);
 
         // Step 11: Allocate and configure the image buffer
-        buf.reset(new ImageBuffer(myshader_uuid, jsn));
+        buf.reset(new ImageBuffer(jsn));
         buf->allocate(pixel_count * bytes_per_pixel);
-        buf->set_shader(oiio_shader);
+        buf->set_shader(oiio_shader_);
         buf->set_image_dimensions(Imath::V2i(width, height));
 
         // Step 12: Read the image and fill the buffer in planar format

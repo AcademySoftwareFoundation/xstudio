@@ -221,5 +221,6 @@ class FFMpegStream final : public FFMpegStreamInterface {
     SwrContext *audio_resampler_ctx_     = {0};
 
     ImageBufPtr attached_pic_;
+
 };
 } // namespace xstudio::media_reader::ffmpeg
