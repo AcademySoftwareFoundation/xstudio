@@ -15,10 +15,10 @@
 #include "xstudio/media/media.hpp"
 #include "xstudio/media_reader/media_reader.hpp"
 #include "xstudio/utility/helpers.hpp"
-#include "xstudio/ui/opengl/shader_program_base.hpp"
 
 #include "ffmpeg.hpp"
 #include "ffmpeg_decoder.hpp"
+#include "ffmpeg_pixel_unpack_shader.hpp"
 
 namespace fs = std::filesystem;
 
@@ -34,25 +34,8 @@ namespace {
 
 static Uuid blankshader_uuid{"d6c8722b-dc2a-42f9-981d-a2485c6ceea1"};
 
-static std::string blankshader{R"(
-#version 330 core
-uniform int blank_width;
-uniform int dummy;
-
-// forward declaration
-uvec4 get_image_data_4bytes(int byte_address);
-
-vec4 fetch_rgba_pixel(ivec2 image_coord)
-{
-    int bytes_per_pixel = 4;
-    int pixel_bytes_offset_in_texture_memory = (image_coord.x + image_coord.y*blank_width)*bytes_per_pixel;
-    uvec4 c = get_image_data_4bytes(pixel_bytes_offset_in_texture_memory);
-    return vec4(float(c.x)/255.0f,float(c.y)/255.0f,float(c.z)/255.0f,1.0f);
-}
-)"};
-
 static ui::viewport::GPUShaderPtr
-    blank_shader(new ui::opengl::OpenGLShader(blankshader_uuid, blankshader));
+    blank_shader(new FFMPegPixelUnpackShader(blankshader_uuid, FFMPegPixelUnpackShader::BLANK));
 
 ImageBufPtr make_blank_image() {
 
@@ -70,7 +53,7 @@ ImageBufPtr make_blank_image() {
     JsonStore jsn;
     jsn["blank_width"] = width;
 
-    buf.reset(new ImageBuffer(blankshader_uuid, jsn));
+    buf.reset(new ImageBuffer(jsn));
     buf->allocate(size * bytes_per_pixel);
     buf->set_shader(blank_shader);
     buf->set_image_dimensions(Imath::V2i(width, height));
@@ -174,24 +157,24 @@ public:
 
 } // namespace
 
+XSTUDIO_PLUGIN_DECLARE_BEGIN()
 
-extern "C" {
-plugin_manager::PluginFactoryCollection *plugin_factory_collection_ptr() {
-    return new plugin_manager::PluginFactoryCollection(
-        std::vector<std::shared_ptr<plugin_manager::PluginFactory>>(
-            {std::make_shared<MediaReaderPlugin<MediaReaderActor<FFMpegMediaReader>>>(
-                s_plugin_uuid,
-                "FFMPEG",
-                "xStudio",
-                "FFMPEG Media Reader",
-                semver::version("1.0.0"))}));
-}
-}
+XSTUDIO_REGISTER_MEDIA_READER_PLUGIN(
+    FFMpegMediaReader,
+    s_plugin_uuid,
+    FFMpegMediaReader,
+    xStudio,
+    FFMPEG Media Reader,
+    1.0.0)
+
+XSTUDIO_PLUGIN_DECLARE_END()
 
 FFMpegMediaReader::FFMpegMediaReader(const utility::JsonStore &prefs)
     : MediaReader("FFMPEG", prefs) {
+
     readers_per_source_ = 1;
     update_preferences(prefs);
+
 }
 
 utility::Uuid FFMpegMediaReader::plugin_uuid() const { return s_plugin_uuid; }

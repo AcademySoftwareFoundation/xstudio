@@ -25,9 +25,9 @@
 #include "xstudio/utility/helpers.hpp"
 #include "xstudio/utility/logging.hpp"
 #include <chrono>
-#include "xstudio/ui/opengl/shader_program_base.hpp"
 
 #include "openexr.hpp"
+#include "exr_pixel_unpack_shader.hpp"
 #include "simple_exr_sampler.hpp"
 
 enum { EXR_READ_BLOCK_HEIGHT = 256 };
@@ -77,106 +77,21 @@ bool crop_data_window(
 }
 
 static Uuid openexr_shader_uuid{"1c9259fc-46a5-11ea-87fe-989096adb429"};
-static std::string shader{R"(
-#version 410 core
-uniform int width;
-uniform int height;
-uniform int num_channels;
-uniform int pix_type_r;
-uniform int pix_type_g;
-uniform int pix_type_b;
-uniform int pix_type_a;
-uniform int bytes_per_pixel;
 
-//Overall fragment shader provides these ones
-//uniform ivec2 image_bounds_min;
-//uniform ivec2 image_bounds_max;
-
-// we need to forward declare this function, which is defined by the base
-// gl shader class
-vec2 get_image_data_2floats(int byte_address);
-float get_image_data_float32(int byte_address);
-
-vec4 fetch_rgba_pixel(ivec2 image_coord)
-{
-    if (image_coord.x < image_bounds_min.x || image_coord.x >= image_bounds_max.x) return vec4(0.0,0.0,0.0,0.0);
-	if (image_coord.y < image_bounds_min.y || image_coord.y >= image_bounds_max.y) return vec4(0.0,0.0,0.0,0.0);
-
-    int pixel_address_bytes = ((image_coord.x-image_bounds_min.x) + (image_coord.y-image_bounds_min.y)*(image_bounds_max.x-image_bounds_min.x))*bytes_per_pixel;
-
-    float R = 0.9;
-    float G = 0.4;
-    float B = 0.0;
-    float A = 1.0;
-
-    vec2 pixRG = get_image_data_2floats(pixel_address_bytes);
-
-    if(pix_type_r == 1) {
-        R = pixRG.x;
-        pixel_address_bytes = pixel_address_bytes+2;
-    } else if(pix_type_r == 2) {
-        R = get_image_data_float32(pixel_address_bytes);
-        pixel_address_bytes = pixel_address_bytes+4;
-    }
-
-    if(num_channels == 1) {
-        // 1 channels, assume luminance
-        return vec4(R, R, R, 1.0);
-    }
-
-    if(pix_type_g == 1) {
-        G = pixRG.y;
-        pixel_address_bytes = pixel_address_bytes+2;
-    } else if(pix_type_g == 2) {
-        G = get_image_data_float32(pixel_address_bytes);
-        pixel_address_bytes = pixel_address_bytes+4;
-    }
-
-    if(num_channels == 2) {
-        // 2 channels, assume luminance/alpha
-        return vec4(R, R, R, G);
-    }
-
-    vec2 pixBA = get_image_data_2floats(pixel_address_bytes);
-
-    if(pix_type_b == 1) {
-        B = pixBA.x;
-        pixel_address_bytes = pixel_address_bytes+2;
-    } else if(pix_type_b == 2) {
-        B = get_image_data_float32(pixel_address_bytes);
-        pixel_address_bytes = pixel_address_bytes+4;
-    }
-
-    if(num_channels == 3) {
-        return vec4(R, G, B, 1.0);
-    }
-
-    if(pix_type_a == 1) {
-        A = pixBA.y;
-    } else if(pix_type_a == 2) {
-        A = get_image_data_float32(pixel_address_bytes);
-    }
-
-    return vec4(R, G, B, A);
-}
-)"};
-
-extern "C" {
-plugin_manager::PluginFactoryCollection *plugin_factory_collection_ptr() {
-    return new plugin_manager::PluginFactoryCollection(
-        std::vector<std::shared_ptr<plugin_manager::PluginFactory>>(
-            {std::make_shared<MediaReaderPlugin<MediaReaderActor<OpenEXRMediaReader>>>(
-                s_plugin_uuid,
-                "OpenEXR",
-                "xStudio",
-                "OpenEXR Media Reader",
-                semver::version("1.0.0"))}));
-}
-}
-
-static ui::viewport::GPUShaderPtr
-    openexr_shader(new ui::opengl::OpenGLShader(openexr_shader_uuid, shader));
 } // namespace
+
+XSTUDIO_PLUGIN_DECLARE_BEGIN()
+
+XSTUDIO_REGISTER_MEDIA_READER_PLUGIN(
+    OpenEXRMediaReader,
+    s_plugin_uuid,
+    OpenEXRMediaReader,
+    xStudio,
+    OpenEXR Media Reader,
+    1.0.0)
+
+XSTUDIO_PLUGIN_DECLARE_END()
+
 
 OpenEXRMediaReader::OpenEXRMediaReader(const utility::JsonStore &prefs)
     : MediaReader("OpenEXR", prefs) {
@@ -187,6 +102,9 @@ OpenEXRMediaReader::OpenEXRMediaReader(const utility::JsonStore &prefs)
     readers_per_source_       = 1;
 
     update_preferences(prefs);
+
+   openexr_shader_.reset(new EXRPixelUnpackShader(openexr_shader_uuid));
+
 }
 
 utility::Uuid OpenEXRMediaReader::plugin_uuid() const { return s_plugin_uuid; }
@@ -314,7 +232,7 @@ ImageBufPtr OpenEXRMediaReader::image(const media::AVFrameID &mptr) {
     jsn["bytes_per_pixel"] = int(bytes_per_pixel);
     // jsn["path"] = to_string(mptr.uri());
 
-    ImageBufPtr buf(new ImageBuffer(openexr_shader_uuid, jsn));
+    ImageBufPtr buf(new ImageBuffer(jsn));
 
     auto b = buf->allocate(buf_size);
 
@@ -329,7 +247,7 @@ ImageBufPtr OpenEXRMediaReader::image(const media::AVFrameID &mptr) {
     // above
     buf->set_has_alpha(exr_channels_to_load.size() > 3);
 
-    buf->set_shader(openexr_shader);
+    buf->set_shader(openexr_shader_);
     buf->set_image_dimensions(
         Imath::V2i(
             display_window.max.x - display_window.min.x + 1,

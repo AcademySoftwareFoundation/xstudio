@@ -2,10 +2,17 @@
 #pragma once
 
 #include "xstudio/plugin_manager/plugin_base.hpp"
-#include "xstudio/ui/opengl/shader_program_base.hpp"
 #include "xstudio/plugin_manager/hud_plugin.hpp"
 
 namespace xstudio::ui::viewport {
+
+class HudData : public utility::BlindDataObject {
+  public:
+    HudData(const utility::JsonStore &j) : hud_params_(j) {}
+    ~HudData() override = default;
+
+    const utility::JsonStore hud_params_;
+};
 
 class EXRDataWindowHUD : public plugin::HUDPluginBase {
   public:

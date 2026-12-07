@@ -89,7 +89,7 @@ class Viewport : public module::Module {
      *  prepare_render_data should be called from GUI thread before calling this
      *  method.
      */
-    void render() const;
+    void render(RendererInterfacePtr &renderer_interface) const;
 
     /**
      *  @brief Render the viewport, for a specific display time measured as a system
@@ -104,7 +104,7 @@ class Viewport : public module::Module {
      *
      *  Calling prepare_render_data is not required before using this method.
      */
-    void render(const utility::time_point &when_going_on_screen);
+    void render(RendererInterfacePtr &renderer_interface, const utility::time_point &when_going_on_screen);
 
     /**
      *  @brief Render the viewport with a given image
@@ -114,7 +114,30 @@ class Viewport : public module::Module {
      *
      *  Calling prepare_render_data is not required before using this method.
      */
-    void render(const media_reader::ImageBufPtr &image_buf, const bool with_overlays = true);
+    void render(RendererInterfacePtr &renderer_interface, const media_reader::ImageBufPtr &image_buf, const bool with_overlays = true);
+
+    /**
+     *  @brief Set the depth for the viewport
+     *
+     *  @details Calls set_depth on the active renderer (ViewportRenderer). Normally
+     *  used to cear the depth buffer with an appropriate value to allow depth ordering
+     *  in the QML scene.
+     *
+     */
+    void set_depth(const float depth);
+
+    /**
+     *  @brief Store the current client state before rendering. This is needed for 
+     *  OpenGL where QML has set the GL state before we get to do our render, QML
+     *  then needs the state restored before it can do its own rendering after we have done ours.
+     *
+     */
+    void store_client_state();
+
+    /**
+     *  @brief See above store_client_state
+     */
+    void restore_client_state();
 
     /**
      *  @brief Any pre-render interaction with Viewport state data etc. must be done
@@ -133,9 +156,9 @@ class Viewport : public module::Module {
      *  @details Carry out first time render one-shot initialisation of any member
      * data or other state/data initialisation of graphics resources
      */
-    void init() {
+    void init(RendererInterfacePtr &renderer_interface) {
         if (active_renderer_)
-            active_renderer_->init();
+            active_renderer_->init(renderer_interface);
     }
 
     /**

@@ -6,11 +6,15 @@ SET(LINK_DEPS
 	Qt6::Quick
 	xstudio::module
 	xstudio::playhead
-	xstudio::ui::opengl::viewport
+	xstudio::ui::graphics
 	xstudio::ui::viewport
 	xstudio::ui::qml::helper
 	xstudio::utility
 )
+
+if (${XSTUDIO_GRAPHICS_API} STREQUAL "Metal")
+	LIST(APPEND LINK_DEPS "-framework QuartzCore")
+endif()
 
 SET(EXTRAMOC
 	"${ROOT_DIR}/include/xstudio/ui/qml/hotkey_ui.hpp"

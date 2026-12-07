@@ -16,6 +16,16 @@ if(APPLE)
     list(REMOVE_DUPLICATES CMAKE_IGNORE_PREFIX_PATH)
 endif()
 
+set(XSTUDIO_GRAPHICS_API OpenGL CACHE STRING "Graphics API to use (OpenGL, Metal, Software)")
+
+if ("${XSTUDIO_GRAPHICS_API}" STREQUAL "Metal" OR "${XSTUDIO_GRAPHICS_API}" STREQUAL "Vulkan")
+  message(FATAL_ERROR "${XSTUDIO_GRAPHICS_API} graphics support is still a work in progress. Developers can comment out this line to continue building with unfinished graphics API support.")
+endif()
+
+if (${XSTUDIO_GRAPHICS_API} STREQUAL "Metal")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fobjc-arc")
+endif()
+
 # Work around Qt bug: FindWrapOpenGL.cmake links -framework AGL, which was
 # removed from the macOS SDK in 10.14. Fixed upstream in Qt 6.9+ but not
 # backported to 6.5/6.8 LTS (see https://codereview.qt-project.org/c/qt/qtbase/+/652022).

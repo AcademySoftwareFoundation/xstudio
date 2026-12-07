@@ -11,7 +11,10 @@
 #include "blank.hpp"
 #include "xstudio/media_reader/media_reader.hpp"
 #include "xstudio/utility/helpers.hpp"
+
+#if defined(__xstudio_opengl__)
 #include "xstudio/ui/opengl/shader_program_base.hpp"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -23,6 +26,9 @@ using namespace xstudio;
 namespace {
 static Uuid myshader_uuid{"b6e17a3d-ed81-4659-98a3-dee3afa45c6f"};
 static Uuid s_plugin_uuid{"0a933ecc-d87f-4eee-ad21-987a0341d29e"};
+
+#if defined(__xstudio_opengl__)
+
 static std::string myshader{R"(
 #version 330 core
 uniform int blank_width;
@@ -43,6 +49,11 @@ vec4 fetch_rgba_pixel(ivec2 image_coord)
 static ui::viewport::GPUShaderPtr
     blank_shader(new ui::opengl::OpenGLShader(myshader_uuid, myshader));
 
+#endif
+
+#if defined(__xstudio_metal__)
+static ui::viewport::GPUShaderPtr blank_shader;
+#endif
 } // namespace
 
 utility::Uuid BlankMediaReader::plugin_uuid() const { return s_plugin_uuid; }
@@ -86,7 +97,7 @@ ImageBufPtr BlankMediaReader::image(const media::AVFrameID &mpr) {
     JsonStore jsn;
     jsn["blank_width"] = width;
 
-    buf.reset(new ImageBuffer(myshader_uuid, jsn));
+    buf.reset(new ImageBuffer(jsn));
     buf->allocate(size * bytes_per_pixel);
     buf->set_shader(blank_shader);
     buf->set_image_dimensions(Imath::V2i(width, height));

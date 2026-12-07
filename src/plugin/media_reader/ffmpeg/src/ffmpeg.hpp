@@ -57,6 +57,7 @@ class FFMpegMediaReader : public MediaReader {
     int soundcard_sample_rate_       = {48000};
     int channels_                    = 2;
     utility::FrameRate default_rate_ = {utility::FrameRate(timebase::k_flicks_24fps)};
+
     ImageBufPtr last_decoded_image_;
     utility::JsonStore supported_;
     utility::JsonStore prefs_ = nlohmann::json::object();
