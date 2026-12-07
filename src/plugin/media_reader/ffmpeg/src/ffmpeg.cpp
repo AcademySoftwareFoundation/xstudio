@@ -214,6 +214,19 @@ void FFMpegMediaReader::update_preferences(const utility::JsonStore &prefs) {
             prefs_["videotoolbox"] = vt_pref;
         }
 #endif
+#ifdef XSTUDIO_HAS_MEDIA_FOUNDATION
+        const auto prev_mf = prefs_.value("media_foundation", "off");
+        const auto mf_pref = preference_value<std::string>(
+            prefs, "/plugin/media_reader/FFMPEG/media_foundation");
+        if (mf_pref != prev_mf) {
+            // Don't hand out a frame decoded under the previous mode, and decode
+            // with the new one from the next request on.
+            last_decoded_image_.reset();
+            decoder.reset();
+            thumbnail_decoder.reset();
+            prefs_["media_foundation"] = mf_pref;
+        }
+#endif
 
     } catch (const std::exception &e) {
         spdlog::warn("{} {}", __PRETTY_FUNCTION__, e.what());
