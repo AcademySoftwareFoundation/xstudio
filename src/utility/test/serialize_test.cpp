@@ -224,3 +224,45 @@ TEST(TimecodeSerializerTest, Test) {
 
     EXPECT_EQ(u1, u2) << "Creation from string should be equal";
 }
+
+TEST(FileTimeTypeSerializerTest, Test) {
+    fixture f;
+    using TP = std::filesystem::file_time_type;
+
+    // now(), the epoch and the min()/max() sentinels (Session's default mtime is min()) must
+    // all round-trip, including where file_time_type's rep is 128-bit (libc++).
+    for (const auto &u1 : {TP::clock::now(), TP(), TP::min(), TP::max()}) {
+        binary_serializer::container_type buf;
+        binary_serializer bs{f.system, buf};
+        TP u2;
+
+        auto e = bs.apply(u1);
+        EXPECT_TRUE(e) << "unable to serialize" << to_string(bs.get_error()) << std::endl;
+
+        binary_deserializer bd{f.system, buf};
+        e = bd.apply(u2);
+        EXPECT_TRUE(e) << "unable to deserialize" << to_string(bd.get_error()) << std::endl;
+
+        EXPECT_EQ(u1, u2) << "file_time_type should round-trip";
+    }
+}
+
+TEST(SessionPathSerializerTest, Test) {
+    fixture f;
+
+    // The reply type of session::path_atom.
+    binary_serializer::container_type buf;
+    binary_serializer bs{f.system, buf};
+    auto u1 = std::make_pair(
+        posix_path_to_uri("/tmp/session.xsz"), std::filesystem::file_time_type::clock::now());
+    std::pair<caf::uri, std::filesystem::file_time_type> u2;
+
+    auto e = bs.apply(u1);
+    EXPECT_TRUE(e) << "unable to serialize" << to_string(bs.get_error()) << std::endl;
+
+    binary_deserializer bd{f.system, buf};
+    e = bd.apply(u2);
+    EXPECT_TRUE(e) << "unable to deserialize" << to_string(bd.get_error()) << std::endl;
+
+    EXPECT_EQ(u1, u2) << "session path reply should round-trip";
+}

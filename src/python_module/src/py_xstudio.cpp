@@ -27,19 +27,6 @@ CAF_POP_WARNINGS
 #include "xstudio/media_reader/pixel_info.hpp"
 #include "xstudio/ui/viewport/mask.hpp"
 
-#ifdef __apple__
-namespace caf {
-namespace detail {
-
-    template <> struct int_types_by_size<16> {
-        using unsigned_type = __uint128_t;
-        using signed_type   = __int128;
-    };
-
-} // namespace detail
-} // namespace caf
-#endif
-
 using namespace xstudio;
 namespace py = pybind11;
 
