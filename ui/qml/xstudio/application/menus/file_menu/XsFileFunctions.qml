@@ -94,10 +94,10 @@ Item {
         }
 
         Future.promise(theSessionData.saveFuture(path, sessionSelectionModel.selectedIndexes)).then(function(result){
-            if (result == false) {
-                // cancelled
-                if (chaserFunc != undefined) chaserFunc()
-            } else if (result != "") {
+            // saveFuture resolves to "" on success or to an error message.
+            // Do not test result == false here: "" == false is true in
+            // JavaScript, which would treat every successful save as cancelled.
+            if (result != "") {
                 dialogHelpers.errorDialogFunc("Save Session Failed", result)
             } else {
                 newRecentPath(path)
@@ -116,10 +116,10 @@ Item {
         }
 
         Future.promise(theSessionData.saveFuture(path)).then(function(result) {
-            if (result == false) {
-                // cancelled
-                if (chaserFunc != undefined) chaserFunc()
-            } else if (result != "") {
+            // saveFuture resolves to "" on success or to an error message.
+            // Do not test result == false here: "" == false is true in
+            // JavaScript, which would treat every successful save as cancelled.
+            if (result != "") {
                 dialogHelpers.errorDialogFunc("Save Session Failed", result)
             } else {
                 newRecentPath(path)
