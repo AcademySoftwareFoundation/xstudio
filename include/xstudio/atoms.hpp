@@ -4,8 +4,10 @@
 
 #include <caf/allowed_unsafe_message_type.hpp>
 #include <caf/type_id.hpp>
+#include <cstdint>
 #include <memory>
 #include <filesystem>
+#include <limits>
 
 #include <cpp-httplib/httplib.h>
 #include <stduuid/uuid.h>
@@ -1195,15 +1197,32 @@ template <class Inspector> bool inspect(Inspector &f, xstudio::utility::sys_time
     return f.object(x).fields(f.field("ts", get_ts, set_ts));
 }
 
+// file_time_type's tick count is serialised as int64_t on every platform. libc++ (macOS) uses a
+// 128-bit rep, which CAF's serializers cannot represent, so the count is clamped to the int64_t
+// range on the way out and the clamped extremes are mapped back to min()/max() on the way in.
+// Real file times are far inside that range (about +/-292 years of nanoseconds), so only the
+// min()/max() sentinels are affected. Where rep is already 64-bit (MSVC, libstdc++) this is the
+// same wire format as before.
 template <class Inspector> bool inspect(Inspector &f, std::filesystem::file_time_type &x) {
-    using TP = std::filesystem::file_time_type;
-    using D  = std::filesystem::file_time_type::duration;
+    using TP     = std::filesystem::file_time_type;
+    using D      = TP::duration;
+    using Limits = std::numeric_limits<int64_t>;
 
-    auto get_ts = [&x]() -> decltype(auto) { return x.time_since_epoch().count(); };
-    auto set_ts = [&x](D::rep value) {
-        D d(value);
-        TP tp1(d);
-        x = tp1;
+    auto get_ts = [&x]() -> int64_t {
+        const auto count = x.time_since_epoch().count();
+        if (count <= Limits::min())
+            return Limits::min();
+        if (count >= Limits::max())
+            return Limits::max();
+        return static_cast<int64_t>(count);
+    };
+    auto set_ts = [&x](int64_t value) {
+        if (value == Limits::min())
+            x = TP::min();
+        else if (value == Limits::max())
+            x = TP::max();
+        else
+            x = TP(D(static_cast<D::rep>(value)));
         return true;
     };
 

@@ -3,19 +3,6 @@
 #include <caf/io/middleman.hpp>
 #include <caf/actor_registry.hpp>
 
-#ifdef __apple__
-namespace caf {
-namespace detail {
-
-    template <> struct int_types_by_size<16> {
-        using unsigned_type = __uint128_t;
-        using signed_type   = __int128;
-    };
-
-} // namespace detail
-} // namespace caf
-#endif
-
 #include "xstudio/atoms.hpp"
 #include "xstudio/bookmark/bookmark.hpp"
 #include "xstudio/global/global_actor.hpp"
