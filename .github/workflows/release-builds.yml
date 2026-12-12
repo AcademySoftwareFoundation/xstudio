@@ -1,0 +1,485 @@
+# Release builds: Windows x86_64 installer + portable zip, macOS arm64/x86_64 dmgs,
+# Linux x86_64 tarball (Rocky 9). Built with the same ci/ scripts as build.yml.
+# Operator guide: .github/release/README.md
+name: Release Builds
+
+on:
+  push:
+    tags:
+      # v* rather than a strict pattern: a malformed tag (e.g. v1.4) still reaches prepare,
+      # which rejects it with an explanation instead of silently not running.
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-builds-${{ github.ref }}
+  cancel-in-progress: false
+
+# Mirrors upstream build.yml, minus sccache cache settings and the TIMEOUT_* step ceilings:
+# a new NuGet feed starts empty, so a cold deps step would hit a 2 h ceiling.
+env:
+  JOBS: "4"
+  BUILD_TESTING: "OFF"
+  STUDIO_PLUGINS: ""
+  BMD_DECKLINK: "OFF"
+  VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+  VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json,readwrite"
+  FEED_URL: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+  NUGET_OWNER: ${{ github.repository_owner }}
+
+jobs:
+  prepare:
+    name: Prepare (tests, lint, version)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      upstream_version: ${{ steps.meta.outputs.upstream_version }}
+      qt_version: ${{ steps.qt.outputs.qt_version }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Python
+        uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # v5.2.0
+        with:
+          python-version: "3.11"
+
+      - name: Install release tooling
+        run: python -m pip install -r .github/release/requirements-test.txt
+
+      - name: Test release scripts
+        run: python -m pytest .github/release/tests -q
+
+      - name: Lint workflow and shell scripts
+        run: |
+          actionlint .github/workflows/release-builds.yml
+          shellcheck .github/release/*.sh
+
+      - name: Compute version
+        id: meta
+        run: >-
+          python .github/release/release_meta.py version
+          --ref-type "$GITHUB_REF_TYPE" --ref-name "$GITHUB_REF_NAME"
+          --sha "$GITHUB_SHA" --cmakelists CMakeLists.txt
+
+      - name: Read Qt version
+        id: qt
+        run: |
+          qt="$(sed -n 's/^QT_VERSION=//p' ci/windows/versions.env)"
+          test -n "$qt" || { echo "::error::QT_VERSION not found in ci/windows/versions.env"; exit 1; }
+          echo "qt_version=$qt" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows x86_64
+    needs: prepare
+    # windows-2022 = VS 2022. windows-latest is MSVC 14.51, which breaks Qt (see upstream build.yml).
+    runs-on: windows-2022
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # Qt must live outside the source tree: CMake rejects INTERFACE includes under CMAKE_SOURCE_DIR.
+      QT_ROOT: ${{ github.workspace }}/../.ci-cache/Qt
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 1
+
+      - name: Enable git long paths
+        run: git config --global core.longpaths true
+
+      - name: Read Qt version for cache key
+        id: pins
+        shell: pwsh
+        run: |
+          Get-Content ci/windows/versions.env | ForEach-Object {
+            $line = $_.Trim()
+            if (-not $line -or $line.StartsWith('#')) { return }
+            $eq = $line.IndexOf('=')
+            if ($eq -lt 1) { return }
+            $name = $line.Substring(0, $eq).Trim()
+            $value = $line.Substring($eq + 1).Trim()
+            if ($name -eq 'QT_VERSION') {
+              "qt_version=$value" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            }
+          }
+
+      - name: Restore Qt SDK cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.QT_ROOT }}
+          key: qt-${{ steps.pins.outputs.qt_version }}-win-msvc2022_64-imageformats-pdf
+
+      # Before msvc-dev-cmd: that action overwrites VCPKG_ROOT with the VS-bundled copy.
+      - name: Bootstrap vcpkg
+        uses: ./.github/actions/bootstrap-vcpkg
+        with:
+          vcpkg-root: ${{ env.VCPKG_ROOT }}
+
+      - name: Set up NuGet credentials
+        uses: ./.github/actions/setup-nuget-credentials
+        with:
+          vcpkg-root: ${{ env.VCPKG_ROOT }}
+          feed-url: ${{ env.FEED_URL }}
+          username: ${{ env.NUGET_OWNER }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up MSVC developer command prompt
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+
+      - name: Build deps
+        shell: pwsh
+        env:
+          # msvc-dev-cmd overwrites VCPKG_ROOT; restore our sibling clone.
+          VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+        run: .\ci\windows\scripts\build-deps.ps1
+
+      - name: Build xSTUDIO
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+        run: .\ci\windows\scripts\build-xstudio.ps1
+
+      - name: Ensure NSIS is on PATH
+        # Own step: a GITHUB_PATH entry only reaches later steps.
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed ($LASTEXITCODE)" }
+            Join-Path ${env:ProgramFiles(x86)} 'NSIS' | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+
+      - name: Build NSIS installer
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+        run: cmake --build build --target package
+
+      - name: Build portable zip
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/../vcpkg
+        run: cmake --build build --target portable
+
+      - name: Collect packages
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python .github/release/collect_windows.py --build-dir build --version "$env:VERSION" --out dist
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-windows-x86_64
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+            triplet: arm-osx
+            preset: MacOSNinjaRelease
+          - os: macos-15-intel
+            arch: x86_64
+            triplet: x64-osx
+            preset: MacOSIntelNinjaRelease
+    env:
+      # Qt must live outside the source tree: CMake rejects INTERFACE includes under CMAKE_SOURCE_DIR.
+      QT_ROOT: ${{ github.workspace }}/../.ci-cache/Qt
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 1
+
+      - name: Read Qt version for cache key
+        id: pins
+        run: |
+          # shellcheck source=ci/macos/versions.env
+          source ci/macos/versions.env
+          echo "qt_version=${QT_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Qt SDK cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.QT_ROOT }}
+          key: qt-${{ steps.pins.outputs.qt_version }}-mac-clang64-imageformats-pdf-${{ matrix.arch }}
+
+      - name: Bootstrap vcpkg
+        uses: ./.github/actions/bootstrap-vcpkg
+        with:
+          vcpkg-root: ${{ env.VCPKG_ROOT }}
+
+      - name: Install Mono (Intel)
+        # Homebrew has no Intel bottles any more, so `brew install mono` builds mono and LLVM
+        # from source for hours. Use Mono's universal installer; setup-nuget-credentials then skips brew.
+        if: matrix.arch == 'x86_64'
+        env:
+          MONO_PKG_URL: https://download.mono-project.com/archive/6.12.0/macos-10-universal/MonoFramework-MDK-6.12.0.206.macos10.xamarin.universal.pkg
+          MONO_PKG_SHA256: 80b0dbfa59ba9ed76dbf1393998e6a2ed2d1ccc8f5850c7a46fbe31a2aea88d8
+        run: |
+          if ! command -v mono >/dev/null 2>&1; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/mono.pkg" "$MONO_PKG_URL"
+            echo "$MONO_PKG_SHA256  $RUNNER_TEMP/mono.pkg" | shasum -a 256 -c -
+            pkgutil --check-signature "$RUNNER_TEMP/mono.pkg"
+            sudo installer -pkg "$RUNNER_TEMP/mono.pkg" -target /
+            echo /Library/Frameworks/Mono.framework/Versions/Current/Commands >> "$GITHUB_PATH"
+          fi
+
+      - name: Set up NuGet credentials
+        uses: ./.github/actions/setup-nuget-credentials
+        with:
+          vcpkg-root: ${{ env.VCPKG_ROOT }}
+          feed-url: ${{ env.FEED_URL }}
+          username: ${{ env.NUGET_OWNER }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install build tools (Intel)
+        # build-deps.sh runs `brew install`, which on Intel compiles every outdated tool from
+        # source (cmake alone took 26 min) and fetches GNU sources from ftp.gnu.org, which timed
+        # out (run 48832306710). The runner image already has cmake, ninja, pkg-config, autoconf
+        # and libtool; add the rest here and run build-deps.sh with SKIP_BREW=1.
+        # Hashes match the Homebrew formulas.
+        if: matrix.arch == 'x86_64'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+          AUTOMAKE_VERSION: '1.20'
+          AUTOMAKE_SHA256: f6f34dad4cbe395715762b0710f7c511e39bd5cf777e6b95818ccbecf7714248
+          AUTOCONF_ARCHIVE_VERSION: '2026.11.11'
+          AUTOCONF_ARCHIVE_SHA256: 2c18f15e2b3bb79e09622b27391df07d8608ce9f07fbfc7c1143fa683891ab26
+        run: |
+          set -euo pipefail
+          brew list nasm >/dev/null 2>&1 || brew install nasm  # still has an Intel bottle
+          build_gnu() {  # <name> <version> <sha256>
+            local tarball="$RUNNER_TEMP/$1-$2.tar.xz" mirror
+            # ftpmirror.gnu.org can redirect to ftp.gnu.org, which runners often cannot reach.
+            # Any mirror will do: the sha256 check below is what we trust.
+            for mirror in https://mirrors.ocf.berkeley.edu/gnu https://mirrors.kernel.org/gnu https://ftpmirror.gnu.org/gnu; do
+              curl -fsSL --connect-timeout 20 --retry 2 -o "$tarball" "$mirror/$1/$1-$2.tar.xz" && break
+              echo "::warning::$mirror failed for $1-$2"
+            done
+            echo "$3  $tarball" | shasum -a 256 -c -
+            tar -xJf "$tarball" -C "$RUNNER_TEMP"
+            (cd "$RUNNER_TEMP/$1-$2" && ./configure --prefix=/usr/local && make -j"$(sysctl -n hw.ncpu)" install)
+          }
+          command -v automake >/dev/null 2>&1 \
+            || build_gnu automake "$AUTOMAKE_VERSION" "$AUTOMAKE_SHA256"
+          [ -f /usr/local/share/aclocal/ax_check_compile_flag.m4 ] \
+            || build_gnu autoconf-archive "$AUTOCONF_ARCHIVE_VERSION" "$AUTOCONF_ARCHIVE_SHA256"
+          for tool in cmake ninja pkg-config autoconf autoreconf automake glibtoolize nasm; do
+            command -v "$tool"
+          done
+
+      - name: Build deps
+        env:
+          # build-deps.sh / build-xstudio.sh default to arm-osx / MacOSNinjaRelease.
+          VCPKG_TARGET_TRIPLET: ${{ matrix.triplet }}
+          CMAKE_PRESET: ${{ matrix.preset }}
+          SKIP_BREW: ${{ matrix.arch == 'x86_64' && '1' || '0' }}
+        run: bash ci/macos/scripts/build-deps.sh
+
+      - name: Build xSTUDIO
+        env:
+          VCPKG_TARGET_TRIPLET: ${{ matrix.triplet }}
+          CMAKE_PRESET: ${{ matrix.preset }}
+        run: bash ci/macos/scripts/build-xstudio.sh
+
+      - name: Install app bundle
+        # macdeployqt + scripts/macos_finalise_bundle.py; produces build/xSTUDIO.app.
+        # Qt's mimer/odbc/psql SQL drivers link libraries at fixed paths on the Qt build host;
+        # xSTUDIO does not use Qt SQL, so drop them. package-macos.sh re-signs the bundle.
+        run: |
+          cmake --build build --target install
+          rm -f build/xSTUDIO.app/Contents/PlugIns/sqldrivers/libqsql{mimer,odbc,psql}.dylib
+
+      - name: Verify app bundle
+        # Enforcing: any offense fails the job before the dmg is built.
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 .github/release/verify_macos.py --app build/xSTUDIO.app --arch "$ARCH" --report verify-report.txt
+
+      - name: Package dmg
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash .github/release/package-macos.sh build/xSTUDIO.app "$VERSION" "$ARCH" dist
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      - name: Upload verify report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-macos-${{ matrix.arch }}
+          path: verify-report.txt
+          if-no-files-found: warn
+
+  linux:
+    name: Linux x86_64 (rocky9)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DEPS_TAG: rocky9
+      DEPS_FILE: ci/linux/dockerfiles/rocky9.toolchain.Dockerfile
+      VCPKG_TARGET_TRIPLET: x64-xstudio-linux-rocky9
+      # run-build-container.sh build needs the sccache binary; its cache is never restored or saved.
+      SCCACHE_BIN_DIR: ${{ github.workspace }}/.ci-cache/sccache-bin
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Ensure toolchain image
+        # Exports DEPS_IMAGE through GITHUB_ENV.
+        run: bash ci/linux/scripts/ensure-toolchain-image.sh
+
+      - name: Bootstrap vcpkg
+        uses: ./.github/actions/bootstrap-vcpkg
+        with:
+          vcpkg-root: ${{ env.VCPKG_ROOT }}
+
+      - name: Install sccache
+        env:
+          DEST_DIR: ${{ env.SCCACHE_BIN_DIR }}
+        run: bash ci/linux/scripts/install-sccache.sh
+
+      - name: Build deps
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUGET_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          # Re-bootstrap inside the container so the vcpkg tool matches the image libc.
+          SKIP_VCPKG_BOOTSTRAP: "0"
+        run: bash ci/linux/scripts/run-build-container.sh deps
+
+      - name: Build xSTUDIO
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUGET_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          SKIP_VCPKG_BOOTSTRAP: "1"
+        run: bash ci/linux/scripts/run-build-container.sh build
+
+      - name: Package tarball
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        # The container runs as root; hand dist back to the runner user, as run-build-container.sh does.
+        run: |
+          docker run --rm -v "$PWD:/src/xstudio" -v "$VCPKG_ROOT:/src/vcpkg" -e QT_ROOT=/opt/qt \
+            -e VERSION -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" "$DEPS_IMAGE" \
+            bash -c 'bash /src/xstudio/.github/release/package-linux.sh "$VERSION" /src/xstudio/dist; status=$?
+                     chown -R "$HOST_UID:$HOST_GID" /src/xstudio/dist; exit $status'
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-linux-x86_64
+          # package-linux.sh leaves the staged folder beside the tarball; ship only the tarball.
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: Verify bundle on stock Rocky 9
+        # Enforcing. No Qt, no toolchain: only the host packages artists install.
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p verify-bundle
+          tar -C verify-bundle -xzf "dist/xSTUDIO-$VERSION-linux-x86_64-rocky9.tar.gz"
+          docker run --rm -v "$PWD:/w" -w /w -e VERSION docker.io/rockylinux/rockylinux:9 bash -c '
+            set -euo pipefail
+            dnf install -y python3
+            pkgs="$(PYTHONPATH=.github/release python3 -c "import verify_linux; print(\" \".join(verify_linux.LINUX_RUNTIME_PACKAGES))")"
+            dnf install -y --setopt=strict=0 $pkgs || echo "::warning::dnf install failed; missing packages will show as not found in the report"
+            python3 .github/release/verify_linux.py --bundle "verify-bundle/xSTUDIO-$VERSION" --report verify-report.txt'
+
+      - name: Upload verify report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-linux-x86_64
+          path: verify-report.txt
+          if-no-files-found: warn
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, windows, macos, linux]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      UPSTREAM_VERSION: ${{ needs.prepare.outputs.upstream_version }}
+      QT_VERSION: ${{ needs.prepare.outputs.qt_version }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Release notes
+        run: >-
+          python3 .github/release/release_meta.py notes
+          --version "$VERSION" --upstream-version "$UPSTREAM_VERSION"
+          --sha "$GITHUB_SHA" --qt-version "$QT_VERSION"
+          --out notes.md
+
+      - name: Create or update the release
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: xSTUDIO ${{ needs.prepare.outputs.version }}
+          body_path: notes.md
+          files: dist/*
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          # A draft: maintainers check the packages and publish the release by hand.
+          draft: true
+          prerelease: false

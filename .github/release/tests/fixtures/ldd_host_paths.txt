@@ -1,0 +1,7 @@
+	linux-vdso.so.1 (0x00007ffd1b3e2000)
+	libQt6Gui.so.6 => /opt/qt/6.8.3/gcc_64/lib/libQt6Gui.so.6 (0x00007f0a10000000)
+	libspdlog.so.1.14 => /src/xstudio/vcpkg_installed/x64-xstudio-linux-rocky9/lib/libspdlog.so.1.14 (0x00007f0a0fc00000)
+	libcaf_core.so.0.18.7 => not found
+	libfoo.so.1 => /usr/local/lib/libfoo.so.1 (0x00007f0a0f800000)
+	libm.so.6 => /lib64/libm.so.6 (0x00007f0a0f600000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f0a10400000)

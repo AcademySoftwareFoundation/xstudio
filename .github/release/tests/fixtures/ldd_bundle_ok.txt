@@ -1,0 +1,8 @@
+	linux-vdso.so.1 (0x00007ffe5f3d1000)
+	libxstudio_global.so => /bundle/xSTUDIO-v1.0.0-1/share/xstudio/lib/libxstudio_global.so (0x00007f6d4c000000)
+	libspdlog.so.1.14 => /bundle/xSTUDIO-v1.0.0-1/lib/libspdlog.so.1.14 (0x00007f6d4bc00000)
+	libQt6Core.so.6 => /bundle/xSTUDIO-v1.0.0-1/qt/lib/libQt6Core.so.6 (0x00007f6d4b800000)
+	libGL.so.1 => /usr/lib64/libGL.so.1 (0x00007f6d4b600000)
+	libstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007f6d4b200000)
+	libdl.so.2 => /usr/lib/libdl.so.2 (0x00007f6d4b000000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f6d4c400000)
