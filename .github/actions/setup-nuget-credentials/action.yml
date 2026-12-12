@@ -35,7 +35,7 @@ runs:
         NUGET_SOURCE_NAME: ${{ inputs.source-name }}
       run: |
         set -euo pipefail
-        if command -v brew >/dev/null 2>&1; then
+        if ! command -v mono >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
           brew list mono &>/dev/null || brew install mono
         fi
         nuget="$("${VCPKG_ROOT}/vcpkg" fetch nuget | tail -n 1)"

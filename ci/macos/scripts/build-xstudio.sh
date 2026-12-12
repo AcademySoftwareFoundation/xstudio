@@ -47,17 +47,17 @@ if [ -n "${CMAKE_CXX_COMPILER_LAUNCHER:-}" ]; then
   cmake_launcher_args+=(-DCMAKE_CXX_COMPILER_LAUNCHER="${CMAKE_CXX_COMPILER_LAUNCHER}")
 fi
 
-log "Configuring with preset MacOSNinjaRelease"
+log "Configuring with preset ${CMAKE_PRESET:-MacOSNinjaRelease}"
 # Deps live in ${REPO_ROOT}/vcpkg_installed (not build/vcpkg_installed).
 # Keep launchers out of the environment so pip's isolated builds are unaffected.
 env -u CMAKE_C_COMPILER_LAUNCHER -u CMAKE_CXX_COMPILER_LAUNCHER \
 cmake -S "${REPO_ROOT}" -B "${REPO_ROOT}/build" \
-  --preset MacOSNinjaRelease \
+  --preset "${CMAKE_PRESET:-MacOSNinjaRelease}" \
   -DQt6_DIR="${QT6_DIR}" \
   -DBUILD_TESTING="${BUILD_TESTING:-OFF}" \
   -DVCPKG_MANIFEST_INSTALL=OFF \
   -DVCPKG_INSTALLED_DIR="${REPO_ROOT}/vcpkg_installed" \
-  "${cmake_launcher_args[@]}"
+  ${cmake_launcher_args[@]+"${cmake_launcher_args[@]}"}
 
 log "Building xSTUDIO"
 cmake --build "${REPO_ROOT}/build" -j "${JOBS}"

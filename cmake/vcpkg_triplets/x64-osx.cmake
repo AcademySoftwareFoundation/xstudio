@@ -5,6 +5,14 @@ set(VCPKG_LIBRARY_LINKAGE static)
 set(VCPKG_CMAKE_SYSTEM_NAME Darwin)
 set(VCPKG_OSX_ARCHITECTURES x86_64)
 
+# OpenSSL's x86_64 assembly registers OPENSSL_cpuid_setup as a static initializer that
+# Apple's linker cannot resolve when static libcrypto is linked into a dylib ("fixup error
+# (kind=imageOffset32) ... target '_OPENSSL_cpuid_setup' does not have address").
+# The port already builds no-asm for universal macOS builds.
+if(PORT STREQUAL "openssl")
+    set(VCPKG_CONFIGURE_MAKE_OPTIONS no-asm)
+endif()
+
 # Dynamic libs are preferred, and some cases necessary,
 # but VCPKG will not build python3 and its dependencies
 # as dynamic libs
