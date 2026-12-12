@@ -1,0 +1,30 @@
+xSTUDIO.app/Contents/lib/libmixed.dylib (architecture x86_64):
+Load command 0
+      cmd LC_VERSION_MIN_MACOSX
+  cmdsize 16
+  version 10.13
+      sdk 10.14
+Load command 1
+          cmd LC_LOAD_WEAK_DYLIB
+      cmdsize 56
+         name @rpath/libweak.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.0.0
+compatibility version 1.0.0
+xSTUDIO.app/Contents/lib/libmixed.dylib (architecture arm64):
+Load command 0
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 15.0
+      sdk 15.2
+   ntools 1
+     tool 3
+  version 1115.7.3
+Load command 1
+          cmd LC_LOAD_WEAK_DYLIB
+      cmdsize 56
+         name @rpath/libweak.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.0.0
+compatibility version 1.0.0

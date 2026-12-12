@@ -31,6 +31,7 @@ vcpkg_cmake_configure(
         -DOTIO_CXX_INSTALL=ON
         -DOTIO_AUTOMATIC_SUBMODULES=OFF
         -DOTIO_INSTALL_COMMANDLINE_TOOLS=OFF
+        -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON
 )
 
 vcpkg_cmake_install()

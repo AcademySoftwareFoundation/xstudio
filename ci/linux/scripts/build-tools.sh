@@ -48,7 +48,7 @@ if [ -d "${QT6_DIR}" ]; then
     log "Qt already present at ${QT_GCC} (skipping aqtinstall)"
 else
     log "Installing Qt ${QT_VERSION} (gcc_64 + qtimageformats + qtpdf) into ${QT_ROOT}"
-    python3 -m aqt install-qt linux desktop "${QT_VERSION}" gcc_64 \
+    python3 -m aqt install-qt linux desktop "${QT_VERSION}" linux_gcc_64 \
         --modules qtimageformats qtpdf \
         --outputdir "${QT_ROOT}"
 fi

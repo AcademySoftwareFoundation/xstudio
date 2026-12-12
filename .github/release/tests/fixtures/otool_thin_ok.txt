@@ -1,0 +1,40 @@
+xSTUDIO.app/Contents/Frameworks/libfoo.dylib:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __TEXT
+   vmaddr 0x0000000000000000
+Load command 1
+          cmd LC_ID_DYLIB
+      cmdsize 72
+         name /Users/runner/work/x/libfoo.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 1.0.0
+compatibility version 1.0.0
+Load command 2
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 11.0
+      sdk 15.2
+   ntools 1
+     tool 3
+  version 1115.7.3
+Load command 3
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name @rpath/QtCore.framework/Versions/A/QtCore (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 6.5.3
+compatibility version 6.0.0
+Load command 4
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 5
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path/../lib (offset 12)
