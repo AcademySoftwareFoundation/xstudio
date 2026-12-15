@@ -14,13 +14,15 @@ struct OCIOGlobalData {
     bool apply_saturation_after_lut{false};
     std::string default_config;
     std::string preferred_config_version;
+    std::vector<std::string> monitor_icc_profiles;
 
     bool operator==(const OCIOGlobalData &other) const {
         return colour_bypass == other.colour_bypass and global_view == other.global_view and
                untonemapped_mode == other.untonemapped_mode and
                apply_saturation_after_lut == other.apply_saturation_after_lut and
                default_config == other.default_config and
-               preferred_config_version == other.preferred_config_version;
+               preferred_config_version == other.preferred_config_version and
+               monitor_icc_profiles == other.monitor_icc_profiles;
     }
 
     bool operator!=(const OCIOGlobalData &other) const { return not(*this == other); }
@@ -61,6 +63,10 @@ class OCIOGlobalControls : public plugin::StandardPlugin {
 
     std::string default_ocio_config();
 
+    void apply_monitor_icc_profile(const bool user_change);
+
+    void monitor_icc_profile_error(const std::string &message, const bool show_popup);
+
     utility::JsonStore settings_json();
 
     void synchronize_attributes();
@@ -78,11 +84,21 @@ class OCIOGlobalControls : public plugin::StandardPlugin {
     module::StringAttribute *custom_ocio_config_;
     module::StringAttribute *default_ocio_config_;
     module::StringAttribute *preferred_config_version_;
+    module::StringAttribute *monitor_icc_profile_;
 
     utility::JsonStore user_view_display_settings_;
 
     std::vector<caf::actor> watchers_;
     std::set<std::string> bad_configs_;
+    std::vector<std::string> system_monitor_icc_profiles_;
+
+    // Effective list of monitor ICC profiles sent to the colour pipelines
+    std::vector<std::string> monitor_icc_profiles_;
+    // Counts the changes of the monitor ICC profile preference, to only apply
+    // the last of a quick series of changes (typing in the preference field)
+    int monitor_icc_profile_changes_{0};
+    // Profile set by the user that the colour pipelines have not reported on yet
+    std::string pending_monitor_icc_profile_;
     std::map<std::string, std::string> builting_config_name_to_ui_name_;
 };
 

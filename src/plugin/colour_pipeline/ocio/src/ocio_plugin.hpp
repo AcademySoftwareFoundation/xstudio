@@ -138,6 +138,8 @@ class OCIOColourPipeline : public ColourPipeline {
 
     void update_bypass(bool bypass);
 
+    void report_monitor_icc_profiles_status();
+
     void update_untonemapped(const utility::JsonStore &src_colour_mgmt_metadata);
 
     void reset() override;
@@ -199,6 +201,11 @@ class OCIOColourPipeline : public ColourPipeline {
     bool force_global_view_ = {false};
 
     std::map<std::string, std::vector<std::string>> display_views_;
+
+    // Forces populate_ui() to rebuild the Display / View menus when the
+    // displays change without the config name changing (monitor ICC profiles)
+    bool force_populate_ui_ = {false};
+    std::string joined_monitor_icc_profiles_;
 
     // Processing
     OCIOEngine m_engine_;

@@ -28,6 +28,7 @@ v1.4.x
 - Improved URI handling for media sources on http, server and filesystem paths.
 - Added portable Windows packaging and improved macOS signing support, including Finder's Open With integration.
 - Added independent hotkeys for numeric keypad keys and improved Escape-key workflow resets.
+- Added a Display option matching your monitor's ICC profile when the OCIO config defines a virtual display, with a preference to choose the profile manually.
 
 **Features available since v1.3.x**
 

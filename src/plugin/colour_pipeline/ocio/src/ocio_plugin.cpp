@@ -95,6 +95,8 @@ caf::message_handler OCIOColourPipeline::message_handler_extensions() {
                        m_engine_.set_default_config(global_settings_.default_config);
                        m_engine_.set_preferred_config_version(
                            global_settings_.preferred_config_version);
+                       m_engine_.set_monitor_icc_profiles(
+                           global_settings_.monitor_icc_profiles);
                        for (auto &actor : workers_) {
                            anon_mail(global_ocio_controls_atom_v, settings).send(actor);
                        }
@@ -113,11 +115,29 @@ caf::message_handler OCIOColourPipeline::message_handler_extensions() {
                            }
                        }
 
+                       const bool monitor_icc_profiles_changed =
+                           global_settings_.monitor_icc_profiles !=
+                           old_settings.monitor_icc_profiles;
+
+                       if (monitor_icc_profiles_changed) {
+                           joined_monitor_icc_profiles_ = utility::join_as_string(
+                               global_settings_.monitor_icc_profiles, "|");
+                           // the list of displays may change but not the config name
+                           force_populate_ui_ = true;
+                       }
+
                        if (global_settings_ != old_settings) {
                            // this forces an update ot the UI - OCIO view/display menus
                            // etc.
                            media_source_changed(
                                current_source_uuid_, current_source_colour_mgmt_metadata_);
+                       }
+
+                       // let the global controls tell the user if a monitor ICC
+                       // profile could not be turned into a display
+                       if (monitor_icc_profiles_changed && current_source_uuid_ &&
+                           !global_settings_.colour_bypass && sync_with_others_) {
+                           report_monitor_icc_profiles_status();
                        }
                    },
                    [=](global_ocio_controls_atom atom,
@@ -209,7 +229,8 @@ size_t OCIOColourPipeline::fast_colour_transform_hash(const media::AVFrameID &me
         hash = m_engine_.compute_hash(
             media_ptr.params(),
             display_->value() + view + global_settings_.default_config +
-                global_settings_.preferred_config_version
+                global_settings_.preferred_config_version +
+                joined_monitor_icc_profiles_
                 // Un-tone-mapped mode can affect the source colour space for linearisation
                 + std::to_string(global_settings_.untonemapped_mode));
     }
@@ -855,7 +876,9 @@ void OCIOColourPipeline::populate_ui(const utility::JsonStore &src_colour_mgmt_m
 
     const std::string config_name = m_engine_.ocio_config_name(src_colour_mgmt_metadata);
 
-    if (current_config_name_ != config_name) {
+    if (current_config_name_ != config_name || force_populate_ui_) {
+
+        force_populate_ui_ = false;
 
         // Config has changed, so update views and displays
         std::vector<std::string> all_colourspaces;
@@ -921,6 +944,24 @@ void OCIOColourPipeline::update_views(const std::string &new_display) {
     if (std::find(new_views.begin(), new_views.end(), view_->value()) == new_views.end()) {
         view_->set_value(m_engine_.automatic_view(current_source_colour_mgmt_metadata_));
     }
+}
+
+void OCIOColourPipeline::report_monitor_icc_profiles_status() {
+
+    utility::JsonStore profiles_status(nlohmann::json::array());
+    for (const auto &status :
+         m_engine_.monitor_icc_profiles_status(current_source_colour_mgmt_metadata_)) {
+        profiles_status.push_back(
+            {{"profile", status.profile},
+             {"display", status.display},
+             {"error", status.error}});
+    }
+
+    mail(
+        global_ocio_controls_atom_v,
+        m_engine_.ocio_config_path(current_source_colour_mgmt_metadata_),
+        profiles_status)
+        .send(global_controls_);
 }
 
 void OCIOColourPipeline::update_bypass(bool bypass) {
