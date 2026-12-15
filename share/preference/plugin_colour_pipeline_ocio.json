@@ -72,7 +72,30 @@
 					"category": "Colour Management",
 					"display_name": "OpenColorIO Environment Variable",
 					"display_order": 1
-				}	
+				},	
+				"ocio_library_version": {
+					"path": "/plugin/colour_pipeline/ocio/ocio_library_version",
+					"default_value": "",
+					"description": "This field shows you the version of the OpenColorIO library xSTUDIO was compiled against.",
+					"value": "",
+					"datatype": "read only string",
+					"context": ["APPLICATION"],
+					"category": "Colour Management",
+					"display_name": "OpenColorIO Library Version",
+					"display_order": 5
+				},
+				"monitor_icc_profile": {
+					"path": "/plugin/colour_pipeline/ocio/monitor_icc_profile",
+					"default_value": "",
+					"description": "Path to the ICC profile of your monitor. When the OpenColorIO config in use defines a virtual display, xSTUDIO adds a display built from this profile to the Display menu. Leave empty to use the profile reported by the operating system (macOS and Windows only).",
+					"value": "",
+					"datatype": "file path",
+					"options": ["ICC profiles (*.icc *.icm)", "All files (*)"],
+					"context": ["APPLICATION"],
+					"category": "Colour Management",
+					"display_name": "Monitor ICC Profile",
+					"display_order": 6
+				}
 			}
 		}
 	}

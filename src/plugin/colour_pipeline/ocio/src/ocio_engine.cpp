@@ -24,6 +24,73 @@ struct ShaderDescriptor {
 };
 typedef std::shared_ptr<ShaderDescriptor> ShaderDescriptorPtr;
 
+// Every OCIOEngine instance hits the same problems with the same config, so
+// only report each of them once per process.
+template <typename... Args> void warn_once(fmt::format_string<Args...> format, Args &&...args) {
+    static std::mutex mutex;
+    static std::set<std::string> reported;
+
+    const std::string message = fmt::format(format, std::forward<Args>(args)...);
+
+    std::scoped_lock lock(mutex);
+    if (reported.insert(message).second) {
+        spdlog::warn("{}", message);
+    }
+}
+
+// OCIO's ICC parser is not public, get the profile description (the name
+// OCIO gives to an instantiated display) by instantiating it on a raw config.
+std::string icc_profile_description(const std::string &profile) {
+    OCIO::ConfigRcPtr config = OCIO::Config::CreateRaw()->createEditableCopy();
+    config->clearDisplays();
+    config->addVirtualDisplayView("Raw", "", "raw", "", "", "");
+    config->instantiateDisplayFromICCProfile(profile.c_str());
+
+    return config->getNumDisplaysAll() > 0 ? config->getDisplayAll(0) : "";
+}
+
+// Name of the display instantiated from an ICC profile, unique among the
+// displays, colour spaces and named transforms of the config.
+std::string icc_display_name(
+    const OCIO::ConstConfigRcPtr &config,
+    const std::string &description,
+    const std::string &profile) {
+
+    // Active displays are a comma (or colon) separated list, a display with
+    // either in its name could never be made active.
+    std::string label;
+    for (const char c : description) {
+        if (c == ',' || c == ':' || std::isspace(static_cast<unsigned char>(c))) {
+            if (!label.empty() && label.back() != ' ')
+                label += ' ';
+        } else {
+            label += c;
+        }
+    }
+    if (!label.empty() && label.back() == ' ')
+        label.pop_back();
+    if (label.empty())
+        label = fs::path(profile).stem().string();
+
+    std::set<std::string> displays;
+    for (int i = 0; i < config->getNumDisplaysAll(); ++i) {
+        displays.insert(utility::to_lower(config->getDisplayAll(i)));
+    }
+
+    // getColorSpace() also resolves roles and aliases
+    const auto in_use = [&](const std::string &name) {
+        return displays.count(utility::to_lower(name)) || config->getColorSpace(name.c_str()) ||
+               config->getNamedTransform(name.c_str());
+    };
+
+    std::string name = fmt::format("{} (ICC)", label);
+    for (int i = 2; in_use(name); ++i) {
+        name = fmt::format("{} (ICC {})", label, i);
+    }
+
+    return name;
+}
+
 } // anonymous namespace
 
 ColourOperationDataPtr OCIOEngine::linearise_op_data(
@@ -347,8 +414,12 @@ OCIOEngine::get_ocio_config(const utility::JsonStore &src_colour_mgmt_metadata) 
         src_colour_mgmt_metadata.get_or("active_displays", std::string(""));
     const std::string views = src_colour_mgmt_metadata.get_or("active_views", std::string(""));
 
-    const std::string config_cache_key = config_name + displays + views;
-    auto it                            = ocio_config_cache_.find(config_cache_key);
+    // The config name is the key under which the user's Display / View
+    // selection is persisted, so it must not depend on the monitor profiles.
+    const std::string ocio_name = config_name + displays + views;
+    const std::string config_cache_key =
+        ocio_name + utility::join_as_string(monitor_icc_profiles_, "|");
+    auto it = ocio_config_cache_.find(config_cache_key);
     if (it != ocio_config_cache_.end()) {
         return it->second;
     }
@@ -389,7 +460,7 @@ OCIOEngine::get_ocio_config(const utility::JsonStore &src_colour_mgmt_metadata) 
     }
 
     auto econfig = config->createEditableCopy();
-    econfig->setName(config_cache_key.c_str());
+    econfig->setName(ocio_name.c_str());
     // Workaround OCIO < 2.3.1 bug
     // See https://github.com/AcademySoftwareFoundation/OpenColorIO/issues/1885
     econfig->setDefaultViewTransformName(config->getDefaultViewTransformName());
@@ -405,8 +476,115 @@ OCIOEngine::get_ocio_config(const utility::JsonStore &src_colour_mgmt_metadata) 
         econfig->addSearchPath(newpath.c_str());
     }
 
+    // Must happen after setActiveDisplays() for the new displays to be
+    // appended to the active displays list.
+    std::vector<MonitorICCProfileStatus> profiles_status;
+    econfig = instantiate_virtual_displays(econfig, profiles_status);
+
     config                               = econfig;
     ocio_config_cache_[config_cache_key] = config;
+    ocio_config_details_[config.get()]   = {config_name, std::move(profiles_status)};
+
+    return config;
+}
+
+OCIO::ConfigRcPtr OCIOEngine::instantiate_virtual_displays(
+    OCIO::ConfigRcPtr config, std::vector<MonitorICCProfileStatus> &profiles_status) const {
+
+    // Normal for most configs, so only reported through the status
+    if (config->getVirtualDisplayNumViews(OCIO::VIEW_DISPLAY_DEFINED) +
+            config->getVirtualDisplayNumViews(OCIO::VIEW_SHARED) ==
+        0) {
+        for (const auto &profile : monitor_icc_profiles_) {
+            profiles_status.push_back(
+                {profile, "", "the OCIO config does not define a virtual display"});
+        }
+        return config;
+    }
+
+    for (const auto &profile : monitor_icc_profiles_) {
+
+        auto &status   = profiles_status.emplace_back();
+        status.profile = profile;
+
+        try {
+            // OCIO only supports matrix / TRC ICC profiles, other profiles
+            // instantiate fine but fail later when building a processor.
+            auto file_transform = OCIO::FileTransform::Create();
+            file_transform->setSrc(profile.c_str());
+            config->getProcessor(file_transform);
+
+            // instantiateDisplayFromICCProfile() names the display after the
+            // profile description and silently replaces any existing display
+            // or colour space of that name, so build the display ourselves
+            // under a unique name instead, on a copy of the config.
+            const std::string description = icc_profile_description(profile);
+            const std::string name        = icc_display_name(config, description, profile);
+
+            OCIO::ConfigRcPtr candidate = config->createEditableCopy();
+
+            auto cs = OCIO::ColorSpace::Create(OCIO::REFERENCE_SPACE_DISPLAY);
+            cs->setName(name.c_str());
+            cs->setDescription(fmt::format("Profile description: {}", description).c_str());
+            cs->setTransform(file_transform, OCIO::COLORSPACE_DIR_FROM_REFERENCE);
+#if OCIO_VERSION_HEX >= 0x02050000
+            // Interchange attributes are only valid in configs of version 2.5
+            // and above, older configs rely on the profile status lookup in
+            // get_icc_profile_path().
+            if (config->getMajorVersion() > 2 ||
+                (config->getMajorVersion() == 2 && config->getMinorVersion() >= 5)) {
+                cs->setInterchangeAttribute("icc_profile_name", profile.c_str());
+            }
+#endif
+            candidate->addColorSpace(cs);
+
+            // Views may use the display colour space through the
+            // <USE_DISPLAY_NAME> token, so the display must have the same name.
+            // Read the views from config, mutating candidate may invalidate
+            // the strings returned.
+            for (int i = 0; i < config->getVirtualDisplayNumViews(OCIO::VIEW_DISPLAY_DEFINED);
+                 ++i) {
+                const char *view = config->getVirtualDisplayView(OCIO::VIEW_DISPLAY_DEFINED, i);
+                candidate->addDisplayView(
+                    name.c_str(),
+                    view,
+                    config->getVirtualDisplayViewTransformName(view),
+                    config->getVirtualDisplayViewColorSpaceName(view),
+                    config->getVirtualDisplayViewLooks(view),
+                    config->getVirtualDisplayViewRule(view),
+                    config->getVirtualDisplayViewDescription(view));
+            }
+            for (int i = 0; i < config->getVirtualDisplayNumViews(OCIO::VIEW_SHARED); ++i) {
+                candidate->addDisplaySharedView(
+                    name.c_str(), config->getVirtualDisplayView(OCIO::VIEW_SHARED, i));
+            }
+
+            const std::string active_displays = candidate->getActiveDisplays();
+            if (!active_displays.empty()) {
+                candidate->setActiveDisplays((active_displays + ", " + name).c_str());
+            }
+
+#if OCIO_VERSION_HEX >= 0x02050000
+            // Like natively instantiated displays, not saved with the config
+            const int index = candidate->getDisplayAllByName(name.c_str());
+            if (index >= 0) {
+                candidate->setDisplayTemporary(index, true);
+            }
+#endif
+
+            config         = candidate;
+            status.display = name;
+
+        } catch (const std::exception &e) {
+            status.error = e.what();
+            status.error = status.error.substr(0, status.error.find('\n'));
+            warn_once(
+                "OCIOEngine: Ignoring monitor ICC profile {} for OCIO config {}: {}",
+                profile,
+                config->getName(),
+                e.what());
+        }
+    }
 
     return config;
 }
@@ -446,6 +624,17 @@ OCIOEngine::working_space(const utility::JsonStore &src_colour_mgmt_metadata) co
 const char *
 OCIOEngine::ocio_config_name(const utility::JsonStore &src_colour_mgmt_metadata) const {
     return get_ocio_config(src_colour_mgmt_metadata)->getName();
+}
+
+std::string
+OCIOEngine::ocio_config_path(const utility::JsonStore &src_colour_mgmt_metadata) const {
+    return ocio_config_details_[get_ocio_config(src_colour_mgmt_metadata).get()].path;
+}
+
+std::vector<MonitorICCProfileStatus> OCIOEngine::monitor_icc_profiles_status(
+    const utility::JsonStore &src_colour_mgmt_metadata) const {
+    return ocio_config_details_[get_ocio_config(src_colour_mgmt_metadata).get()]
+        .monitor_icc_profiles_status;
 }
 
 const char *
@@ -836,6 +1025,15 @@ std::string OCIOEngine::get_icc_profile_path(
     }
 #endif
 
+    // Displays instantiated from a monitor ICC profile, also covers OCIO < 2.5
+    // and views not using the display colour space (e.g. Raw).
+    for (const auto &status :
+         ocio_config_details_[ocio_config.get()].monitor_icc_profiles_status) {
+        if (!status.display.empty() && status.display == display) {
+            return status.profile;
+        }
+    }
+
     // Fallback to hard coded rules for DNEG
     // TODO: ColSci
     // Remove these rules when switch to OCIO 2.5 and 2.5 configs
@@ -888,6 +1086,8 @@ OCIOEngineActor::OCIOEngineActor(caf::actor_config &cfg)
         [=](global_ocio_controls_atom, const utility::JsonStore &settings) {
             set_default_config(settings.value("default_config", ""));
             set_preferred_config_version(settings.value("preferred_config_version", ""));
+            set_monitor_icc_profiles(
+                settings.value("monitor_icc_profiles", std::vector<std::string>()));
         },
         [=](colour_pipe_display_data_atom,
             const utility::JsonStore &media_metadata,

@@ -9,6 +9,13 @@ namespace OCIO = OCIO_NAMESPACE;
 
 namespace xstudio::colour_pipeline::ocio {
 
+/* Outcome of instantiating an OCIO virtual display from a monitor ICC profile.*/
+struct MonitorICCProfileStatus {
+    std::string profile; // ICC profile path
+    std::string display; // name of the display instantiated, empty on failure
+    std::string error;   // reason of the failure, empty on success
+};
+
 /* Class providing an interface to the OCIO API providing functions required
 by xstudio for colour management. */
 class OCIOEngine {
@@ -94,9 +101,26 @@ class OCIOEngine {
         preferred_config_version_ = version;
     }
 
+    /* When the OCIO config defines a virtual display, a display is
+    instantiated from each of these ICC profiles (typically the profiles of
+    the attached monitors) and added to the list of displays.*/
+    void set_monitor_icc_profiles(const std::vector<std::string> &profiles) {
+        monitor_icc_profiles_ = profiles;
+    }
+
     /* Get the name of the OCIO config that applied to the given source colour management
      metadata, this can be used to track config changes accros medias.*/
     const char *ocio_config_name(const utility::JsonStore &src_colour_mgmt_metadata) const;
+
+    /* Get the path (or builtin name) of the OCIO config that applies to the given
+    source colour management metadata.*/
+    std::string ocio_config_path(const utility::JsonStore &src_colour_mgmt_metadata) const;
+
+    /* For each monitor ICC profile, report whether a display was instantiated
+    from it in the OCIO config that applies to the given source colour management
+    metadata.*/
+    std::vector<MonitorICCProfileStatus>
+    monitor_icc_profiles_status(const utility::JsonStore &src_colour_mgmt_metadata) const;
 
     /* Get the default OCIO display.*/
     const char *default_display(const utility::JsonStore &src_colour_mgmt_metadata) const;
@@ -158,6 +182,9 @@ class OCIOEngine {
     OCIO::ConstConfigRcPtr
     get_ocio_config(const utility::JsonStore &src_colour_mgmt_metadata) const;
 
+    OCIO::ConfigRcPtr instantiate_virtual_displays(
+        OCIO::ConfigRcPtr config, std::vector<MonitorICCProfileStatus> &profiles_status) const;
+
     void get_ocio_config_version_override(
         const utility::JsonStore &src_colour_mgmt_metadata, std::string &config_name) const;
 
@@ -179,12 +206,21 @@ class OCIOEngine {
   private:
     mutable std::map<std::string, OCIO::ConstConfigRcPtr> ocio_config_cache_;
 
+    // Details of the configs in the cache above, keyed by config (configs are
+    // never removed from the cache so the pointers stay valid and unique)
+    struct ConfigDetails {
+        std::string path;
+        std::vector<MonitorICCProfileStatus> monitor_icc_profiles_status;
+    };
+    mutable std::map<const OCIO::Config *, ConfigDetails> ocio_config_details_;
+
     // Pixel probe
     size_t last_pixel_probe_source_hash_;
     OCIO::ConstCPUProcessorRcPtr pixel_probe_to_display_proc_;
     OCIO::ConstCPUProcessorRcPtr pixel_probe_to_lin_proc_;
     std::string default_config_;
     std::string preferred_config_version_;
+    std::vector<std::string> monitor_icc_profiles_;
 };
 
 /* Actor wrapper for OCIOEngine, allowing us to execute 'heavy' OCIO based

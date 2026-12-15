@@ -17,6 +17,8 @@ The following guide applies if you do have a valid OCIO configuration in place:
     - **Toolbar ‘Display’ options:** Use this toolbar button to choose the appropriate display device from the list to match your given display hardware. Your selection is saved to your local preferences files and will persist between sessions.
     - **Toolbar ‘View’ options** - Use this toolbar button to select the combined View and Look 
 
+If the OCIO configuration in use defines a *virtual display* (an OCIO v2 feature), xSTUDIO adds an extra entry to the Display options, built from the ICC profile of your monitor and named after the profile's description followed by "(ICC)". This entry is never selected automatically. On macOS and Windows xSTUDIO uses the profile reported by the operating system. On Linux, if none is found, or to use a different one, set the path to your monitor's ICC profile with the **Monitor ICC Profile** setting in the Colour tab of the :ref:`Preferences Manager <preferences>`. A message explains why if the profile you set cannot be used.
+
 The colour management system works by converting the colour space of the media being viewed to the display colourspace of your display device (laptop screen / PC monitor etc.). As such, OCIO needs to know the colourspace of your media. It has some logic to try and infer this automatically, but you can also manually set the source colourspace. This can be done by right-mouse clicking in the Viewpoer (or click the More button to the top right of the Viewport) and going into the OCIO->Source sub-menu.
 
 

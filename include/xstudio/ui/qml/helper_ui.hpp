@@ -406,6 +406,9 @@ inline caf::uri UriFromQUrl(const QUrl &url) {
     auto uri = caf::make_uri(StdFromQString(url.toEncoded()));
     if (uri)
         return *uri;
+    // toEncoded() leaves chars like ' that caf::make_uri rejects, so re-encode local files.
+    if (url.isLocalFile())
+        return utility::posix_path_to_uri(StdFromQString(url.toLocalFile()), false, false);
     // } catch(...) {
     // }
     return {};

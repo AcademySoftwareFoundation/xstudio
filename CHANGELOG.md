@@ -57,6 +57,7 @@ Covers changes from commit `eb3d235e` through `bb05faa3a57ac9fd8854e1b9a62c2c657
 - Python API: viewport scale and pan atoms.
 - Python API: annotation event group and a subscription mechanism on the plugin base class.
 - Python API: `BookmarkDetail.subject` is now exposed.
+- OCIO virtual displays: when the OCIO config defines one, a display built from the monitor's ICC profile is added to the Display menu, with a new "Monitor ICC Profile" preference to set the profile manually.
 
 ### Changed
 

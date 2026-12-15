@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <filesystem>
 
 #include <caf/actor_registry.hpp>
@@ -17,6 +18,53 @@ namespace fs = std::filesystem;
 
 namespace OCIO = OCIO_NAMESPACE;
 
+namespace {
+
+// File path preferences may hold a file:// URI, convert it to a posix path
+std::string to_posix_path(const std::string &path) {
+    if (path.find("file") == 0) {
+        // looks like a uri - convert
+        auto uri = caf::make_uri(path);
+        if (uri) {
+            return utility::uri_to_posix_path(*uri);
+        }
+
+        // caf::make_uri rejects some URIs the file browser produces (with
+        // unencoded apostrophes for example), strip the scheme and authority
+        if (path.find("file://") == 0) {
+            const auto slash = path.find('/', 7);
+            if (slash != std::string::npos) {
+                return utility::forward_remap_file_path(
+                    utility::uri_decode(path.substr(slash)));
+            }
+        }
+    }
+    return path;
+}
+
+// ICC profiles the operating system associates with the attached monitors,
+// without duplicates. OCIO only reports them on macOS and Windows.
+std::vector<std::string> system_monitor_icc_profiles() {
+
+    std::vector<std::string> paths;
+
+    try {
+        const auto monitors = OCIO::SystemMonitors::Get();
+        for (size_t i = 0; monitors && i < monitors->getNumMonitors(); ++i) {
+            const char *path = monitors->getProfileFilepath(i);
+            if (path && *path && std::find(paths.begin(), paths.end(), path) == paths.end()) {
+                paths.emplace_back(path);
+            }
+        }
+    } catch (const std::exception &e) {
+        spdlog::warn("Failed to query the monitor ICC profiles: {}", e.what());
+    }
+
+    return paths;
+}
+
+} // anonymous namespace
+
 void xstudio::colour_pipeline::from_json(const nlohmann::json &j, OCIOGlobalData &d) {
 
     j.at("colour_bypass").get_to(d.colour_bypass);
@@ -25,6 +73,7 @@ void xstudio::colour_pipeline::from_json(const nlohmann::json &j, OCIOGlobalData
     j.at("apply_saturation_after_lut").get_to(d.apply_saturation_after_lut);
     j.at("default_config").get_to(d.default_config);
     j.at("preferred_config_version").get_to(d.preferred_config_version);
+    j.at("monitor_icc_profiles").get_to(d.monitor_icc_profiles);
 }
 
 void xstudio::colour_pipeline::to_json(nlohmann::json &j, const OCIOGlobalData &d) {
@@ -35,6 +84,7 @@ void xstudio::colour_pipeline::to_json(nlohmann::json &j, const OCIOGlobalData &
     j["apply_saturation_after_lut"] = d.apply_saturation_after_lut;
     j["default_config"]             = d.default_config;
     j["preferred_config_version"]   = d.preferred_config_version;
+    j["monitor_icc_profiles"]       = d.monitor_icc_profiles;
 }
 
 OCIOGlobalControls::OCIOGlobalControls(
@@ -104,6 +154,10 @@ OCIOGlobalControls::OCIOGlobalControls(
     prefs.set(
         ocio ? *ocio : "OCIO env var is not set",
         "/plugin/colour_pipeline/ocio/ocio_env_var/value");
+
+    // Likewise, show the version of the OCIO library xStudio was compiled against
+    prefs.set(
+        std::string(OCIO_VERSION), "/plugin/colour_pipeline/ocio/ocio_library_version/value");
 
     // Expose list of available configs builtin to OCIO or shipped with xStudio
     utility::JsonStore config_options =
@@ -183,6 +237,19 @@ OCIOGlobalControls::OCIOGlobalControls(
     preferred_config_version_->set_preference_path(
         "/plugin/colour_pipeline/ocio/preferred_config_version");
 
+    monitor_icc_profile_ =
+        add_string_attribute("Monitor ICC Profile", "Monitor ICC Profile", "");
+    monitor_icc_profile_->set_preference_path(
+        "/plugin/colour_pipeline/ocio/monitor_icc_profile");
+
+    // ICC profiles of the attached monitors, used to instantiate OCIO virtual
+    // displays unless the user names a profile in the preferences
+    system_monitor_icc_profiles_ = system_monitor_icc_profiles();
+    for (const auto &profile : system_monitor_icc_profiles_) {
+        spdlog::info("Monitor ICC profile reported by the operating system: {}", profile);
+    }
+    monitor_icc_profiles_ = system_monitor_icc_profiles_;
+
     // we need to call this base class method before calling insert_menu_item
     make_behavior();
 
@@ -208,6 +275,10 @@ OCIOGlobalControls::OCIOGlobalControls(
     // store at this point
     user_view_display_settings_ =
         user_view_display_settings_attr_->role_data_as_json(module::Attribute::Value);
+
+    // The monitor ICC profile preference value has been loaded at this point,
+    // only report problems with it in the log
+    apply_monitor_icc_profile(false);
 
     synchronize_attributes();
     connect_to_ui();
@@ -290,6 +361,49 @@ caf::message_handler OCIOGlobalControls::message_handler_extensions() {
                     }
                     return utility::JsonStore();
                 },
+                // Delayed notification of a monitor ICC profile preference change
+                [=](global_ocio_controls_atom,
+                    const utility::Uuid &attr_uuid,
+                    const int change_count) {
+                    // ignore it if the preference changed again in the meantime
+                    if (attr_uuid == monitor_icc_profile_->uuid() &&
+                        change_count == monitor_icc_profile_changes_) {
+                        apply_monitor_icc_profile(true);
+                        synchronize_attributes();
+                    }
+                },
+                // Status of the monitor ICC profiles reported by a colour pipeline
+                // for the OCIO config used by the media on screen
+                [=](global_ocio_controls_atom,
+                    const std::string &ocio_config,
+                    const utility::JsonStore &profiles_status) {
+                    // only the first report about the profile set by the user matters
+                    if (pending_monitor_icc_profile_.empty())
+                        return;
+
+                    for (const auto &status : profiles_status) {
+                        if (status.value("profile", std::string()) !=
+                            pending_monitor_icc_profile_)
+                            continue;
+
+                        if (status.value("display", std::string()).empty()) {
+                            std::string error = status.value("error", std::string());
+                            if (!error.empty() && error.back() != '.')
+                                error += ".";
+                            monitor_icc_profile_error(
+                                fmt::format(
+                                    "The ICC profile {} could not be added to the Display "
+                                    "menu for the OCIO config {} used by the media on "
+                                    "screen: {}",
+                                    pending_monitor_icc_profile_,
+                                    ocio_config,
+                                    error),
+                                true);
+                        }
+                        pending_monitor_icc_profile_.clear();
+                        break;
+                    }
+                },
                 [=](global_ocio_controls_atom atom,
                     const std::string &attr_title,
                     const int attr_role,
@@ -367,6 +481,14 @@ void OCIOGlobalControls::attribute_changed(
         prefs.set(
             custom_config_enabled() ? "file path" : "read only file path",
             "/plugin/colour_pipeline/ocio/custom_ocio_config/datatype");
+    } else if (
+        attribute_uuid == monitor_icc_profile_->uuid() && role == module::Attribute::Value) {
+        // The preference field is updated on every key stroke, wait for the
+        // value to settle before using it
+        anon_mail(global_ocio_controls_atom_v, attribute_uuid, ++monitor_icc_profile_changes_)
+            .delay(std::chrono::seconds(1))
+            .send(this);
+        return;
     }
 
     synchronize_attributes();
@@ -397,13 +519,7 @@ std::string OCIOGlobalControls::default_ocio_config() {
     if (custom_config_enabled() && !config_path.empty() &&
         bad_configs_.find(config_path) == bad_configs_.end()) {
 
-        if (config_path.find("file") == 0) {
-            // looks like a uri - convert
-            auto uri = caf::make_uri(config_path);
-            if (uri) {
-                config_path = utility::uri_to_posix_path(*uri);
-            }
-        }
+        config_path = to_posix_path(config_path);
 
         if (fs::exists(config_path)) {
             return config_path;
@@ -423,6 +539,79 @@ std::string OCIOGlobalControls::default_ocio_config() {
     return "";
 }
 
+void OCIOGlobalControls::apply_monitor_icc_profile(const bool user_change) {
+
+    // A profile set in the user preferences overrides the ones reported by
+    // the operating system
+    monitor_icc_profiles_ = system_monitor_icc_profiles_;
+    pending_monitor_icc_profile_.clear();
+
+    const std::string profile = monitor_icc_profile_->value();
+    if (profile.empty())
+        return;
+
+    const std::string profile_path = to_posix_path(profile);
+
+    std::error_code ec;
+    if (!fs::is_regular_file(profile_path, ec)) {
+        monitor_icc_profile_error(
+            fmt::format(
+                "The ICC profile {} cannot be used, the file was not found.", profile_path),
+            user_change);
+        return;
+    }
+
+    // Checks that do not depend on the OCIO config, the colour pipelines
+    // report on the virtual display instantiation itself
+    try {
+        auto file_transform = OCIO::FileTransform::Create();
+        file_transform->setSrc(profile_path.c_str());
+        OCIO::Config::CreateRaw()->getProcessor(file_transform);
+    } catch (const std::exception &e) {
+        // OCIO's first line is generic, the useful reason is on the last non-empty line.
+        std::string error;
+        for (const auto &line : utility::split(e.what(), '\n')) {
+            const auto trimmed = utility::trim(line);
+            if (!trimmed.empty()) {
+                error = trimmed;
+            }
+        }
+        monitor_icc_profile_error(
+            fmt::format(
+                "The ICC profile {} cannot be read by OpenColorIO, which only supports "
+                "matrix/TRC profiles: {}",
+                profile_path,
+                error),
+            user_change);
+        return;
+    }
+
+    monitor_icc_profiles_ = {profile_path};
+    if (user_change) {
+        pending_monitor_icc_profile_ = profile_path;
+    }
+}
+
+void OCIOGlobalControls::monitor_icc_profile_error(
+    const std::string &message, const bool show_popup) {
+
+    // Always log, headless sessions have no UI
+    spdlog::warn("{}", message);
+
+    if (show_popup) {
+        auto studio = system().registry().template get<caf::actor>(studio_registry);
+        if (studio) {
+            anon_mail(
+                ui::show_message_box_atom_v,
+                std::string("Monitor ICC Profile"),
+                message,
+                true,
+                0)
+                .send(studio);
+        }
+    }
+}
+
 utility::JsonStore OCIOGlobalControls::settings_json() {
 
     utility::JsonStore j;
@@ -432,6 +621,7 @@ utility::JsonStore OCIOGlobalControls::settings_json() {
     j["apply_saturation_after_lut"] = apply_saturation_after_lut_->value();
     j["default_config"]             = default_ocio_config();
     j["preferred_config_version"]   = preferred_config_version_->value();
+    j["monitor_icc_profiles"]       = monitor_icc_profiles_;
     return j;
 }
 
