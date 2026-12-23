@@ -34,7 +34,7 @@ The toolbar button labelled 'Compare' sets the compare mode for the Playhead of 
     * - Vertical
       - Like Grid mode but images are arranged in a single column.
     * - Wipe
-      - A pair of images can be compared by wiping between them with an on-screen handle that can be dragged with the mouse pointer. The Numeric keys 1,2...9 can be used to select which 2 images are being compared when more than 2 items are selected for comparison (or you have a Contact Sheet with more than 2 items or a Sequence (Timeline) with more than 2 visible video tracks).
+      - A pair of images can be compared by wiping between them with an on-screen handle that can be dragged with the mouse pointer. Drag the small dot at either end of the handle to rotate the wipe to any angle, holding Shift to snap to 15 degree steps. Double click on the handle to return to a vertical wipe. The Compare section of the Preferences has options to set the size of the handle, and to lock the wipe to the image so that it follows the image when you zoom and pan. The Numeric keys 1,2...9 can be used to select which 2 images are being compared when more than 2 items are selected for comparison (or you have a Contact Sheet with more than 2 items or a Sequence (Timeline) with more than 2 visible video tracks).
     * - A/B Difference
       - Like A/B mode, where 2 images from the set of images being compared are composited as a Luminance image showing the pixel value of the **A** image minus the pixel value of the **B** image.
     * - A/B Blend

@@ -31,5 +31,8 @@ class WipeViewportLayout : public ViewportLayoutPlugin {
         media_reader::ImageSetLayoutData &layout_data) override;
 
     module::Vec4fAttribute *wipe_position_;
+    module::FloatAttribute *wipe_angle_;
+    module::IntegerAttribute *handle_size_;
+    module::BooleanAttribute *lock_to_image_;
 };
 } // namespace xstudio::ui::viewport

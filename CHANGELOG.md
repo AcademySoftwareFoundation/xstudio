@@ -18,6 +18,7 @@ Covers changes after commit `bb05faa3a57ac9fd8854e1b9a62c2c657f859498`.
 - Exposure as a pixel-probe option and embedded-thumbnail support for OIIO media.
 - macOS: hardware-assisted H.264, HEVC and ProRes decoding via VideoToolbox.
 - Global media-selection and flag-colour hotkeys.
+- The Wipe compare mode can be rotated to any angle with an on-screen handle. Its size is a preference, and it can be locked to the image.
 
 ### Changed
 
@@ -33,6 +34,7 @@ Covers changes after commit `bb05faa3a57ac9fd8854e1b9a62c2c657f859498`.
 - Timeline: dropping a clip just ahead of the next clip with a leftward overwrite move no longer deletes intervening clips.
 - Trackpad scrolling and tablet-pen viewport zoom/pan.
 - HUD checkbox backgrounds.
+- Wipe compare mode: wipe line is aligned with the handle for images with overscan, and images are on the correct side when the viewport is mirrored.
 - Annotation-export filenames, progress, macOS dialogs, and graded-media crashes.
 - Python media creation from URIs, timeline undo state, and Shift+6 hotkey assignment.
 

@@ -1,0 +1,28 @@
+{
+	"plugin": {
+		"viewport_layout": {
+			"wipe_handle_size": {
+				"path": "/plugin/viewport_layout/wipe_handle_size",
+				"default_value": 160,
+				"description": "The size, in pixels, of the on-screen handle that is used to move and rotate the wipe in the Wipe compare mode. Values from 60 to 600 are used.",
+				"value": 160,
+				"minimum": 60,
+				"maximum": 600,
+				"datatype": "int",
+				"context": ["APPLICATION"],
+				"category": "Compare",
+				"display_name": "Wipe Handle Size"
+			},
+			"wipe_lock_to_image": {
+				"path": "/plugin/viewport_layout/wipe_lock_to_image",
+				"default_value": false,
+				"description": "If enabled, the wipe in the Wipe compare mode stays at the same place on the image when you zoom and pan. Otherwise it stays at the same place in the viewport.",
+				"value": false,
+				"datatype": "bool",
+				"context": ["APPLICATION"],
+				"category": "Compare",
+				"display_name": "Lock Wipe To Image"
+			}
+		}
+	}
+}

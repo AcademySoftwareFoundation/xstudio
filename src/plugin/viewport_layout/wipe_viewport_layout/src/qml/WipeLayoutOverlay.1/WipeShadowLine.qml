@@ -2,6 +2,7 @@
 import QtQuick
 
 Rectangle {
+    id: line
     color: "white"
     clip: false
     Rectangle {
@@ -10,5 +11,6 @@ Rectangle {
         width: parent.width
         height: parent.height
         color: "black"
+        antialiasing: line.antialiasing
     }
 }

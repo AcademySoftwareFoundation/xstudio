@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <caf/all.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
+#include <vector>
 
 #include "wipe_viewport_layout.hpp"
 #include "xstudio/media_reader/image_buffer.hpp"
@@ -15,6 +19,83 @@ using namespace xstudio;
 
 
 using namespace xstudio::ui::opengl;
+
+namespace {
+
+// Returns the part of the image that lies on one side of the wipe line, as a
+// convex polygon in the vertex space of the image shader (where the image spans
+// -1.0 to 1.0 in x & y). The result is empty if no part of the image is on that side.
+//
+// 'wipe_pos' is the position of the wipe handle normalised to the viewport size,
+// with the origin at the top left. 'wipe_angle' is the clockwise on-screen rotation
+// of the wipe line in degrees, where zero is a vertical line. 'near_side' is the side
+// to the left of the line when the angle is zero.
+std::vector<Imath::V4f> image_polygon_on_wipe_side(
+    const media_reader::ImageBufPtr &image,
+    const Imath::M44f &viewport_to_image_space,
+    const Imath::V2f &wipe_pos,
+    const float wipe_angle,
+    const bool near_side) {
+
+    const std::array<Imath::V4f, 4> corners = {
+        Imath::V4f(-1.0f, 1.0f, 0.0f, 1.0f),
+        Imath::V4f(1.0f, 1.0f, 0.0f, 1.0f),
+        Imath::V4f(1.0f, -1.0f, 0.0f, 1.0f),
+        Imath::V4f(-1.0f, -1.0f, 0.0f, 1.0f)};
+
+    // This is the transform that the vertex shader applies, to get from the vertices
+    // to normalised viewport coordinates. It must account for overscan, where the
+    // data window of the image is not the same as its display window.
+    Imath::V2f scale(1.0f, 1.0f), offset(0.0f, 0.0f);
+    const Imath::V2i dims = image->image_size_in_pixels();
+    if (dims.x > 0 && dims.y > 0) {
+        const Imath::Box2i bounds = image->image_pixels_bounding_box();
+        scale.x                   = float(bounds.max.x - bounds.min.x) / float(dims.x);
+        scale.y                   = float(bounds.max.y - bounds.min.y) / float(dims.y);
+        offset.x                  = float(bounds.min.x + bounds.max.x) / float(dims.x) - 1.0f;
+        offset.y                  = float(bounds.min.y + bounds.max.y) / float(dims.y) - 1.0f;
+    }
+    const float aspect = image_aspect(image);
+    const Imath::M44f image_to_viewport =
+        image.layout_transform() * viewport_to_image_space.inverse();
+
+    // height/width of the viewport, so that the angle is correct in screen pixels
+    const auto &m               = viewport_to_image_space;
+    const float viewport_aspect = std::hypot(m[1][0], m[1][1]) / std::hypot(m[0][0], m[0][1]);
+
+    const float theta = wipe_angle * float(M_PI) / 180.0f;
+    const Imath::V2f normal(std::cos(theta), std::sin(theta));
+
+    // signed distance of each corner from the wipe line, positive is inside
+    std::array<float, 4> distance;
+    for (size_t i = 0; i < corners.size(); ++i) {
+        Imath::V4f p(
+            offset.x + scale.x * corners[i].x,
+            (offset.y + scale.y * corners[i].y) / aspect,
+            0.0f,
+            1.0f);
+        p *= image_to_viewport;
+        const Imath::V2f from_handle(
+            p.x / p.w - (wipe_pos.x * 2.0f - 1.0f),
+            ((1.0f - wipe_pos.y * 2.0f) - p.y / p.w) * viewport_aspect);
+        distance[i] = from_handle.dot(normal) * (near_side ? -1.0f : 1.0f);
+    }
+
+    // clip the image rectangle against the wipe line
+    std::vector<Imath::V4f> result;
+    for (size_t i = 0; i < corners.size(); ++i) {
+        const size_t j = (i + 1) % corners.size();
+        if (distance[i] >= 0.0f)
+            result.push_back(corners[i]);
+        if ((distance[i] >= 0.0f) != (distance[j] >= 0.0f)) {
+            const float t = distance[i] / (distance[i] - distance[j]);
+            result.push_back(corners[i] + (corners[j] - corners[i]) * t);
+        }
+    }
+    return result;
+}
+
+} // namespace
 
 class OpenGLViewportWipeRenderer : public OpenGLViewportRenderer {
 
@@ -55,44 +136,59 @@ void OpenGLViewportWipeRenderer::draw_image(
     const Imath::M44f &viewport_to_image_space,
     const float viewport_du_dx) {
 
-    // wipe value is the position of the wipe handle normalised to the
-    // viewport width.
-    float wipe_screen_space = 0.5f;
-    if (layout_data && layout_data->custom_layout_data_.contains("wipe_pos")) {
-        wipe_screen_space = layout_data->custom_layout_data_.value("wipe_pos", 0.5f);
+    // position of the wipe handle normalised to the viewport size, and the
+    // rotation of the wipe line in degrees
+    Imath::V2f wipe_pos(0.5f, 0.5f);
+    float wipe_angle = 0.0f;
+    if (layout_data) {
+        wipe_pos.x = layout_data->custom_layout_data_.value("wipe_pos_x", 0.5f);
+        wipe_pos.y = layout_data->custom_layout_data_.value("wipe_pos_y", 0.5f);
+        wipe_angle = layout_data->custom_layout_data_.value("wipe_angle", 0.0f);
     }
 
-    const bool first_image = layout_data->image_draw_order_hint_.size() > 1 &&
-                                     index == layout_data->image_draw_order_hint_[1]
-                                 ? false
-                                 : true;
+    if (layout_data && layout_data->custom_layout_data_.contains("wipe_image_box")) {
 
-    if (wipe_screen_space <= 0.011f && first_image) {
-        // wipe at the far left of the screen. Don't draw the wipe
-        return;
-    } else if (wipe_screen_space > 0.989f && !first_image) {
-        // wipe at the far right of the screen. Don't draw the wipe
-        return;
+        // The wipe is locked to the image, so wipe_pos is normalised to the on-screen
+        // rectangle of the image. Convert to a position in the viewport. The rectangle is
+        // the same as the one that Viewport provides to the QML overlay.
+        const auto box                = layout_data->custom_layout_data_["wipe_image_box"];
+        const Imath::M44f to_viewport = viewport_to_image_space.inverse();
+        Imath::V4f a(box[0].get<float>(), box[1].get<float>(), 0.0f, 1.0f);
+        Imath::V4f b(box[2].get<float>(), box[3].get<float>(), 0.0f, 1.0f);
+        a *= to_viewport;
+        b *= to_viewport;
+        const float x0 = (a.x / a.w + 1.0f) * 0.5f;
+        const float x1 = (b.x / b.w + 1.0f) * 0.5f;
+        const float y0 = (1.0f - a.y / a.w) * 0.5f;
+        const float y1 = (1.0f - b.y / b.w) * 0.5f;
+        wipe_pos.x     = std::min(x0, x1) + wipe_pos.x * std::abs(x1 - x0);
+        wipe_pos.y     = std::min(y0, y1) + wipe_pos.y * std::abs(y1 - y0);
+
+    } else {
+
+        // The handle can't be dragged right to the edge of the viewport. When it is as
+        // close as it can get put the wipe line on the edge, so that only one image is
+        // visible.
+        auto snap_to_edge = [](const float v) {
+            return v <= 0.011f ? 0.0f : v >= 0.989f ? 1.0f : v;
+        };
+        wipe_pos.x = snap_to_edge(wipe_pos.x);
+        wipe_pos.y = snap_to_edge(wipe_pos.y);
     }
 
-    // re-normalise to -1.0,1.0 and multiply by projection matrix to get wipe
-    // position in image space
-    Imath::V4f w(-1.0f + wipe_screen_space * 2.0f, 0.0f, 0.0f, 1.0f);
-    w *= viewport_to_image_space;
-    float wipe_pos_image_space = w.x / w.w;
+    std::vector<Imath::V4f> vertices = {
+        Imath::V4f(-1.0f, 1.0f, 0.0f, 1.0f),
+        Imath::V4f(1.0f, 1.0f, 0.0f, 1.0f),
+        Imath::V4f(1.0f, -1.0f, 0.0f, 1.0f),
+        Imath::V4f(-1.0f, -1.0f, 0.0f, 1.0f)};
 
-    if (wipe_pos_image_space <= -1.0f && first_image) {
-        // wipe is all the way left. Only draw second image!
-        return;
-    } else if (wipe_pos_image_space > 0.9999f && !first_image) {
-        // wipe is all the way right. Don't draw second image!
-        return;
+    if (image_to_be_drawn && layout_data && layout_data->image_draw_order_hint_.size() > 1) {
+        const bool first_image = index != layout_data->image_draw_order_hint_[1];
+        vertices               = image_polygon_on_wipe_side(
+            image_to_be_drawn, viewport_to_image_space, wipe_pos, wipe_angle, first_image);
+        if (vertices.empty())
+            return;
     }
-
-    const bool no_wipe = layout_data->image_draw_order_hint_.size() < 2 ||
-                         (wipe_screen_space <= 0.011f || wipe_screen_space > 0.989f) ||
-                         (wipe_pos_image_space <= -1.0f || wipe_pos_image_space > 0.9999f);
-
 
     active_shader_program_->use();
 
@@ -105,57 +201,22 @@ void OpenGLViewportWipeRenderer::draw_image(
         layout_data->custom_layout_data_,
         index);
 
-    {
+    glBindVertexArray(wipe_vao_);
+    // 2. copy our vertices array in a buffer for OpenGL to use
+    glBindBuffer(GL_ARRAY_BUFFER, wipe_vbo_);
+    glBufferData(
+        GL_ARRAY_BUFFER, vertices.size() * sizeof(Imath::V4f), vertices.data(), GL_STREAM_DRAW);
+    // 3. then set our vertex module pointers
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Imath::V4f), nullptr);
+    glEnableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-        float left  = no_wipe ? -1.0f : first_image ? -1.0 : wipe_pos_image_space;
-        float right = no_wipe ? 1.0f : first_image ? wipe_pos_image_space : 1.0;
-        std::array<float, 24> vertices = {
-            // 1st triangle
-            left,
-            1.0f,
-            0.0f,
-            1.0f, // top left
-            right,
-            1.0f,
-            0.0f,
-            1.0f, // top right
-            right,
-            -1.0f,
-            0.0f,
-            1.0f, // bottom right
-            // 2nd triangle
-            right,
-            -1.0f,
-            0.0f,
-            1.0f, // bottom right
-            left,
-            1.0f,
-            0.0f,
-            1.0f, // top left
-            left,
-            -1.0f,
-            0.0f,
-            1.0f // bottom left
-        };
+    glDisable(GL_BLEND);
 
-        glBindVertexArray(wipe_vao_);
-        // 2. copy our vertices array in a buffer for OpenGL to use
-        glBindBuffer(GL_ARRAY_BUFFER, wipe_vbo_);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices.data(), GL_STATIC_DRAW);
-        // 3. then set our vertex module pointers
-        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
-        glEnableVertexAttribArray(0);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-        glDisable(GL_BLEND);
-
-        // the actual draw!
-        glEnableVertexAttribArray(0);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-        glDisableVertexAttribArray(0);
-        glBindVertexArray(0);
-    }
-
+    // the actual draw! The polygon is always convex.
+    glDrawArrays(GL_TRIANGLE_FAN, 0, static_cast<GLsizei>(vertices.size()));
+    glDisableVertexAttribArray(0);
+    glBindVertexArray(0);
 
     glUseProgram(0);
 }
@@ -169,8 +230,33 @@ WipeViewportLayout::WipeViewportLayout(
     wipe_position_->set_redraw_viewport_on_change(true);
     wipe_position_->set_role_data(
         module::Attribute::ToolTip,
-        "Spacing between images in grid layout as a % of image size.");
+        "Position of the wipe handle, normalised to the size of the viewport, or of the "
+        "image if the wipe is locked to the image.");
     wipe_position_->expose_in_ui_attrs_group("wipe_layout_attrs");
+
+    wipe_angle_ =
+        add_float_attribute("Wipe Angle", "Wipe Angle", 0.0f, -180.0f, 180.0f, 1.0f, 1);
+    wipe_angle_->set_redraw_viewport_on_change(true);
+    wipe_angle_->set_role_data(
+        module::Attribute::ToolTip,
+        "Clockwise rotation of the wipe line in degrees. Zero is a vertical line.");
+    wipe_angle_->expose_in_ui_attrs_group("wipe_layout_attrs");
+
+    // The range is limited in the QML code, not here. The preferences dialog updates the
+    // value on every keystroke, so a limit here would interfere with typing.
+    handle_size_ = add_integer_attribute("Wipe Handle Size", "Handle Size", 160);
+    handle_size_->set_role_data(
+        module::Attribute::ToolTip, "Length of the on-screen wipe handle in pixels.");
+    handle_size_->expose_in_ui_attrs_group("wipe_layout_attrs");
+    handle_size_->set_preference_path("/plugin/viewport_layout/wipe_handle_size");
+
+    lock_to_image_ = add_boolean_attribute("Lock Wipe To Image", "Lock To Image", false);
+    lock_to_image_->set_redraw_viewport_on_change(true);
+    lock_to_image_->set_role_data(
+        module::Attribute::ToolTip,
+        "The wipe stays at the same place on the image when zooming and panning.");
+    lock_to_image_->expose_in_ui_attrs_group("wipe_layout_attrs");
+    lock_to_image_->set_preference_path("/plugin/viewport_layout/wipe_lock_to_image");
 
     add_layout_mode(
         "Wipe", 2.0, playhead::AssemblyMode::AM_TEN, playhead::AutoAlignMode::AAM_ALIGN_AUTO);
@@ -208,7 +294,22 @@ void WipeViewportLayout::do_layout(
 
     // identity matrices here, no transform for A/B wipes
     layout_data.image_transforms_.resize(image_set->num_onscreen_images());
-    layout_data.custom_layout_data_["wipe_pos"] = wipe_position_->value().x;
+    layout_data.custom_layout_data_["wipe_pos_x"] = wipe_position_->value().x;
+    layout_data.custom_layout_data_["wipe_pos_y"] = wipe_position_->value().y;
+    layout_data.custom_layout_data_["wipe_angle"] = wipe_angle_->value();
+
+    if (lock_to_image_->value()) {
+        // opposite corners of the first image, before the zoom & pan of the viewport
+        const auto &image = image_set->onscreen_image(wipeA);
+        const float y     = 1.0f / image_aspect(image);
+        Imath::V4f a(-1.0f, -y, 0.0f, 1.0f), b(1.0f, y, 0.0f, 1.0f);
+        if (image) {
+            a *= image.frame_id().transform_matrix();
+            b *= image.frame_id().transform_matrix();
+        }
+        layout_data.custom_layout_data_["wipe_image_box"] = {
+            a.x / a.w, a.y / a.w, b.x / b.w, b.y / b.w};
+    }
 
     layout_data.layout_aspect_ = image_layout_aspect(image_set->onscreen_image(wipeA));
     layout_data.draw_hero_overlays_only_ = false;
